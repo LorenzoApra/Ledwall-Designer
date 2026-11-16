@@ -1,6 +1,6 @@
 import { createId } from "./id";
 import type { AppLibraries, ControllerInstance, LedScreen, LedwallProject, ProjectCanvas } from "./types";
-import { calculateControllerCapacity, calculatePortMetrics } from "./capacity";
+import { calculateControllerCapacity, calculatePortMetrics, controllerCabinetModels } from "./capacity";
 import { calculatePowerLineMetrics } from "./electrical";
 import { calculateScreenPixelBounds } from "./geometry";
 import { findAvailableScreenPosition } from "./layout";
@@ -99,7 +99,7 @@ export function updateCanvasProject(
     electrical: next.electrical, rigging: next.rigging,
   } : canvas);
   const first = canvases[0];
-  return { ...project, schemaVersion: 2, canvases, metadata: next.metadata,
+  return { ...project, schemaVersion: 2, canvases, metadata: next.metadata, libraries: next.libraries, wiringView: next.wiringView,
     canvasWidth: first.width, canvasHeight: first.height, electrical: first.electrical, rigging: first.rigging,
     screens: [...project.screens.filter((screen) => !screenIds.has(screen.id)), ...next.screens.map((screen) => ({ ...screen, canvasId: activeId }))],
     cabinets: [...project.cabinets.filter((cabinet) => !screenIds.has(cabinet.screenId)), ...next.cabinets],
@@ -138,6 +138,7 @@ export function removeProjectCanvas(project: LedwallProject, canvasId: string): 
 
 export function moveScreenToCanvas(
   project: LedwallProject, screenId: string, targetCanvasId: string, libraries: AppLibraries,
+  targetControllerId?: string,
 ): { project: LedwallProject; error?: string } {
   const screen = project.screens.find((item) => item.id === screenId);
   const firstId = projectCanvases(project)[0].id;
@@ -145,11 +146,20 @@ export function moveScreenToCanvas(
   if (!screen || sourceId === targetCanvasId || !projectCanvases(project).some((canvas) => canvas.id === targetCanvasId)) return { project };
   const source = canvasProject(project, sourceId);
   const target = canvasProject(project, targetCanvasId);
+  if (!targetControllerId) {
+    let error = "Il controller del canvas di destinazione non è disponibile.";
+    for (const candidate of target.controllers) {
+      const result = moveScreenToCanvas(project, screenId, targetCanvasId, libraries, candidate.id);
+      if (!result.error) return result;
+      error = result.error;
+    }
+    return { project, error };
+  }
   const ids = new Set(project.cabinets.filter((cabinet) => cabinet.screenId === screen.id).map((cabinet) => cabinet.id));
   const generated = source.controllers.flatMap((controller) => controller.portRuns
     .map((run) => ({ ...run, id: createId("port-run"), cabinetIds: run.cabinetIds.filter((id) => ids.has(id)) }))
     .filter((run) => run.cabinetIds.length > 0));
-  const destination = target.controllers[0];
+  const destination = target.controllers.find((item) => item.id === targetControllerId);
   const model = libraries.controllers.find((item) => item.id === destination?.modelId);
   if (!destination || !model) return { project, error: "Il controller del canvas di destinazione non è disponibile." };
   const merged = mergeAutomaticPortRuns(destination.portRuns, ids, generated, model.ethernetPorts,
@@ -192,7 +202,7 @@ export function moveScreenToCanvas(
   const newRunIds = new Set(generated.map((run) => run.id));
   const totalLoad = metrics.reduce((sum, metric) => sum + metric.loadingPixels, 0);
   if (metrics.some((metric) => newRunIds.has(metric.run.id) && !metric.valid) ||
-    totalLoad > calculateControllerCapacity(model, targetController).totalCapacityPixels) {
+    totalLoad > calculateControllerCapacity(model, targetController, controllerCabinetModels(targetView, libraries, targetController)).totalCapacityPixels) {
     return { project, error: "Il cablaggio supera la capacità del controller di destinazione. Modifica il controller o il percorso prima di spostare lo schermo." };
   }
   const newPowerIds = new Set(movedPower.map((line) => line.id));

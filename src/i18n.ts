@@ -23,6 +23,15 @@ export function numberLocale(): string {
 }
 
 const english: Record<string, string> = {
+  "Risoluzione cabinet non valida.": "Invalid cabinet resolution.",
+  "Modello controller non trovato.": "Controller model not found.",
+  "Modello cabinet non trovato: carico porta incompleto.": "Cabinet model not found: port load is incomplete.",
+  "Il percorso contiene riferimenti a cabinet mancanti.": "The route references missing cabinets.",
+  "Cabinet assegnato più volte nei percorsi dati.": "Cabinet assigned more than once in data routes.",
+  "Cablaggio non generato: verificare i limiti del cabinet e della receiving card.": "Wiring could not be generated: check cabinet and receiving-card limits.",
+  "Il file contiene librerie integrate non valide.": "The file contains invalid embedded libraries.",
+  "Sessione recuperata automaticamente. Salva il progetto per confermarla.": "Session recovered automatically. Save the project to keep it.",
+  "Salvataggio di recupero non riuscito: salva il progetto su file.": "Recovery save failed: save the project to a file.",
   "Schermi da esportare": "Screens to export",
   "Tutti": "All", "Nessuno": "None",
   "Solo questo canvas": "This canvas only",
@@ -383,6 +392,26 @@ export function translateText(value: string, language: AppLanguage): string {
     [/^(.+): (HDR|3D) non supportato\.$/, "$1: $2 is not supported."],
     [/^(.+): low latency non supportata\.$/, "$1: low latency is not supported."],
     [/^(.+): backup di porta non supportato\.$/, "$1: port backup is not supported."],
+    [/^(.+): frame rate o margine di sicurezza non valido\.$/, "$1: invalid frame rate or safety margin."],
+    [/^(.+): profilo di capacità non valido\.$/, "$1: invalid capacity profile."],
+    [/^(.+): 3D e low latency non possono essere attivi insieme\.$/, "$1: 3D and low latency cannot be enabled together."],
+    [/^(.+): modello non riconosciuto; limiti receiving non verificati\.$/, "$1: unknown model; receiving-card limits have not been verified."],
+    [/^(.+): modello non specificato; limiti receiving non verificati\.$/, "$1: no model specified; receiving-card limits have not been verified."],
+    [/^(.+): receiving card non inclusa nell'elenco compatibile del controller (.+)\.$/, "$1: receiving card is not on the compatibility list for controller $2."],
+    [/^(.+): HDR non supportato dal profilo receiving\.$/, "$1: HDR is not supported by this receiving-card profile."],
+    [/^(.+): IC non specificato; riferimento common, conservativo\.$/, "$1: IC not specified; conservative common-driver reference used."],
+    [/^(.+): IC non specificato; riferimento PWM \(da confermare\)\.$/, "$1: IC not specified; PWM reference used (confirmation required)."],
+    [/^(.+): limiti receiving a (\d+) bit con IC (.+) non documentati nel profilo\.$/, "$1: $2-bit receiving-card limits for $3 ICs are not documented in this profile."],
+    [/^(.+): (.+) px supera il riferimento receiving (.+) px a 60 Hz \((.+)\)\.$/, "$1: $2 px exceeds the $3 px receiving-card reference at 60 Hz ($4)."],
+    [/^(.+): limiti receiving documentati a 60 Hz; verificare IC, scan e firmware a (.+) Hz\.$/, "$1: receiving-card limits are documented at 60 Hz; check IC, scan and firmware at $2 Hz."],
+    [/^COEX: inclusi (\d+) px di riserva per aree larghe meno di (\d+) px \(stima conservativa per cabinet\)\.$/, "COEX: $1 px reserved for areas narrower than $2 px (conservative per-cabinet estimate)."],
+    [/^Superato il limite di (\d+) receiving card per porta \(ipotesi: una per cabinet\)\.$/, "Exceeded the limit of $1 receiving cards per port (assuming one per cabinet)."],
+    [/^Porta (\d+) fuori dai limiti del controller\.$/, "Port $1 is outside the controller limits."],
+    [/^Porta (\d+) assegnata più volte o usata anche come backup\.$/, "Port $1 is assigned more than once or also used as backup."],
+    [/^Backup P-(\d+) non valido o già occupato\.$/, "Backup P-$1 is invalid or already occupied."],
+    [/^Porta (\d+): carico (\d+) px oltre la capacità (\d+) px\.$/, "Port $1: load $2 px exceeds capacity $3 px."],
+    [/^(.+): carico totale superiore alla capacità del controller \((\d+) px\)\.$/, "$1: total load exceeds controller capacity ($2 px)."],
+    [/^(.+): ingombro (.+) px oltre i limiti (.+) px\.$/, "$1: output span $2 px exceeds the $3 px limits."],
   ];
   for (const [pattern, replacement] of patterns) {
     if (pattern.test(core)) return leading + core.replace(pattern, replacement) + trailing;

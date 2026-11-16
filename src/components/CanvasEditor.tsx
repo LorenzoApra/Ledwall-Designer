@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { wiringDisplayProject } from "../domain/wiringView";
 import {
   cabinetPixelCenter,
   cabinetPixelSize,
@@ -16,6 +17,9 @@ import type {
 interface CanvasEditorProps {
   project: LedwallProject;
   libraries: AppLibraries;
+  selectedControllerId?: string;
+  onBeginInteraction: () => void;
+  onEndInteraction: () => void;
   viewMode: ViewMode;
   zoom: number;
   selectedScreenId?: string;
@@ -71,7 +75,7 @@ type DragState = CabinetDragState | RiggingDragState | ScreenDragState;
 const PIXELMAP_COLORS = ["#4f0b4e", "#006262", "#5c5c00", "#00165c", "#006006", "#650900"];
 
 export function CanvasEditor({
-  project,
+  project: sourceProject,
   libraries,
   viewMode,
   zoom,
@@ -92,7 +96,14 @@ export function CanvasEditor({
   onTraceCabinet,
   onTracePowerCabinet,
   onFinishTrace,
+  selectedControllerId,
+  onBeginInteraction,
+  onEndInteraction,
 }: CanvasEditorProps) {
+  const wiring = viewMode === "data" || viewMode === "power";
+  const project = useMemo(() => wiring ? wiringDisplayProject(sourceProject, libraries, !isolatedScreen) : sourceProject,
+    [sourceProject, libraries, isolatedScreen, wiring]);
+  useEffect(() => () => onEndInteraction(), [onEndInteraction]);
   const svgRef = useRef<SVGSVGElement>(null);
   const traceLastCabinetId = useRef<string | undefined>(undefined);
   const [drag, setDrag] = useState<DragState>();
@@ -110,7 +121,7 @@ export function CanvasEditor({
     () => new Set(selectedCabinetIds),
     [selectedCabinetIds],
   );
-  const controller = project.controllers[0];
+  const controller = project.controllers.find((item) => item.id === selectedControllerId) ?? project.controllers[0];
   const activeTraceIds = useMemo(() => {
     if (viewMode === "data" && manualTracePort !== undefined) {
       return controller?.portRuns.find((item) => item.portNumber === manualTracePort)?.cabinetIds;
@@ -134,12 +145,12 @@ export function CanvasEditor({
     return { x: (isolatedScreen ? 0 : screen.canvasX) + center.x, y: (isolatedScreen ? 0 : screen.canvasY) + center.y };
   }, [activeTraceIds, cabinetById, modelById, project.screens, isolatedScreen]);
   const runByCabinet = useMemo(() => {
-    const map = new Map<string, { port: number; order: number; color: string }>();
-    controller?.portRuns.forEach((run) =>
-      run.cabinetIds.forEach((id, order) => map.set(id, { port: run.portNumber, order, color: run.color })),
-    );
+    const map = new Map<string, { controllerNumber: number; port: number; order: number; color: string }>();
+    project.controllers.forEach((item, index) => item.portRuns.forEach((run) =>
+      run.cabinetIds.forEach((id, order) => map.set(id, { controllerNumber: index + 1, port: run.portNumber, order, color: run.color })),
+    ));
     return map;
-  }, [controller?.portRuns]);
+  }, [project.controllers]);
   const powerByCabinet = useMemo(() => {
     const map = new Map<string, { line: number; order: number; color: string }>();
     project.powerLines.forEach((line) =>
@@ -246,9 +257,10 @@ export function CanvasEditor({
   }
 
   function startDrag(event: React.PointerEvent<SVGGElement>, cabinet: CabinetInstance): void {
+    onBeginInteraction();
     event.stopPropagation();
     const point = clientToSvg(event.clientX, event.clientY);
-    event.currentTarget.setPointerCapture(event.pointerId);
+    if (!traceActive) event.currentTarget.setPointerCapture(event.pointerId);
     onSelectCabinet(
       cabinet.id,
       event.metaKey || event.ctrlKey,
@@ -264,6 +276,7 @@ export function CanvasEditor({
       setTracePointer(point);
       return;
     }
+    if (wiring && project.wiringView === "rear") return;
     setDrag({
       kind: "cabinet",
       id: cabinet.id,
@@ -283,6 +296,7 @@ export function CanvasEditor({
     startYmm: number,
     pitchMm: number,
   ): void {
+    onBeginInteraction();
     event.preventDefault();
     event.stopPropagation();
     const point = clientToSvg(event.clientX, event.clientY);
@@ -301,6 +315,8 @@ export function CanvasEditor({
   }
 
   function startScreenDrag(event: React.PointerEvent<SVGGElement>, screen: LedwallProject["screens"][number]): void {
+    if (wiring && project.wiringView === "rear") return;
+    onBeginInteraction();
     event.preventDefault();
     event.stopPropagation();
     const point = clientToSvg(event.clientX, event.clientY);
@@ -328,6 +344,14 @@ export function CanvasEditor({
     });
   }
 
+  function finishInteraction(): void {
+    onEndInteraction();
+    setDrag(undefined);
+    setTraceDragging(false);
+    setTracePointer(undefined);
+    traceLastCabinetId.current = undefined;
+  }
+
   return (
     <div className="canvas-scroll" onWheel={handleWheel}>
       <svg
@@ -338,20 +362,11 @@ export function CanvasEditor({
         height={viewport.height * zoom}
         style={{ background }}
         onPointerMove={handlePointerMove}
-        onPointerUp={() => {
-          setDrag(undefined);
-          setTraceDragging(false);
-          setTracePointer(undefined);
-          traceLastCabinetId.current = undefined;
-        }}
-        onPointerCancel={() => {
-          setDrag(undefined);
-          setTraceDragging(false);
-          setTracePointer(undefined);
-          traceLastCabinetId.current = undefined;
-        }}
+        onPointerUp={finishInteraction}
+        onPointerCancel={finishInteraction}
+        onLostPointerCapture={finishInteraction}
         onPointerLeave={() => {
-          setDrag(undefined);
+          if (!drag && !traceDragging) onEndInteraction();
           if (!traceDragging) setTracePointer(undefined);
         }}
         onPointerDown={(event) => {
@@ -457,18 +472,18 @@ export function CanvasEditor({
               })}
 
               {viewMode === "data" &&
-                controller?.portRuns.map((run) => (
+                project.controllers.flatMap((item, index) => item.portRuns.map((run) => (
                   <ConnectionRun
                     key={run.id}
                     ids={run.cabinetIds}
                     cabinetById={cabinetById}
                     modelById={modelById}
                     screenId={screen.id}
-                    color={run.portNumber === manualTracePort ? "#ff861c" : "#1746ff"}
-                    marker={run.portNumber === manualTracePort ? "url(#arrow-data-active)" : "url(#arrow-data)"}
-                    startLabel={String(run.portNumber)}
+                    color={item.id === controller?.id && run.portNumber === manualTracePort ? "#ff861c" : "#1746ff"}
+                    marker={item.id === controller?.id && run.portNumber === manualTracePort ? "url(#arrow-data-active)" : "url(#arrow-data)"}
+                    startLabel={project.controllers.length > 1 ? `C${index + 1} P${run.portNumber}` : String(run.portNumber)}
                   />
-                ))}
+                )))}
               {viewMode === "power" &&
                 project.powerLines.map((line) => (
                   <ConnectionRun
@@ -622,7 +637,7 @@ function cabinetLabels(
   viewMode: ViewMode,
   cabinet: CabinetInstance,
   size: { width: number; height: number },
-  data?: { port: number; order: number },
+  data?: { controllerNumber: number; port: number; order: number },
   power?: { line: number; order: number },
 ): string[] {
   if (viewMode === "pixelmap") {
@@ -632,7 +647,7 @@ function cabinetLabels(
   }
   if (viewMode === "data") {
     return data
-      ? [`C-1`, `P-${data.port}`, `RV-${data.order + 1}`, `A-${cabinet.rotation}deg`, `WH-${size.width}x${size.height}`]
+      ? [`C-${data.controllerNumber}`, `P-${data.port}`, `RV-${data.order + 1}`, `A-${cabinet.rotation}deg`, `WH-${size.width}x${size.height}`]
       : [`${cabinet.row},${cabinet.column}`, "NON CABLATO"];
   }
   if (viewMode === "power") {

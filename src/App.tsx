@@ -5,7 +5,13 @@ import { BulkGridModal, type BulkGridValues } from "./components/BulkGridModal";
 import { CanvasEditor } from "./components/CanvasEditor";
 import { Inspector, type InspectorPanel } from "./components/Inspector";
 import { DEFAULT_PIXELMAP_OPTIONS, createDefaultProject } from "./data/defaultProject";
-import { calculateControllerCapacity } from "./domain/capacity";
+import { calculateControllerCapacity, calculatePortMetrics, controllerCabinetModels } from "./domain/capacity";
+import { formatInt } from "./domain/format";
+import { withoutCabinets } from "./domain/cabinetReferences";
+import { addController as addCanvasController, assignControllerPort } from "./domain/controllers";
+import { projectLibraries } from "./domain/projectLibraries";
+import { readRecovery, useProjectRecovery } from "./state/useProjectRecovery";
+import { validateProject, type ProjectIssue } from "./domain/projectValidation";
 import {
   appendCabinetToPowerLine,
   createAutomaticPowerLines,
@@ -22,11 +28,9 @@ import type {
   ViewMode,
 } from "./domain/types";
 import {
-  appendCabinetToPortRun,
   createAutoWiring,
   mergeAutomaticPortRuns,
   portColor,
-  removeCabinetFromPortRuns,
   undoLastCabinetFromPortRun,
 } from "./domain/wiring";
 import { createAutomaticSuspensionPoints } from "./domain/weight";
@@ -41,7 +45,7 @@ import {
 } from "./platform/files";
 import { useHistoryProject } from "./state/useHistoryProject";
 import { useLibraries } from "./state/useLibraries";
-import { numberLocale, observeTranslations, readLanguage, saveLanguage, type AppLanguage } from "./i18n";
+import { observeTranslations, readLanguage, saveLanguage, type AppLanguage } from "./i18n";
 import { addProjectCanvas, canvasProject, moveScreenToCanvas, projectCanvases, removeProjectCanvas, updateCanvasProject } from "./domain/canvases";
 
 const PANELS: { id: InspectorPanel; label: string; icon: string }[] = [
@@ -56,7 +60,12 @@ const PANELS: { id: InspectorPanel; label: string; icon: string }[] = [
 ];
 
 export default function App() {
-  const projectHistory = useHistoryProject(createDefaultProject());
+  const installation = useLibraries();
+  const [recovered] = useState(readRecovery);
+  const projectHistory = useHistoryProject(() => {
+    const initial = recovered?.project ?? createDefaultProject();
+    return { ...initial, libraries: initial.libraries ?? structuredClone(installation.libraries) };
+  });
   const fullProject = projectHistory.project;
   const canvases = projectCanvases(fullProject);
   const [selectedCanvasId, setSelectedCanvasId] = useState(canvases[0].id);
@@ -68,7 +77,16 @@ export default function App() {
     commit: (update: (current: LedwallProject) => LedwallProject) =>
       projectHistory.commit((current) => updateCanvasProject(current, activeCanvas.id, update)),
   };
-  const { libraries, setLibraries, resetLibraries } = useLibraries();
+  const libraries = useMemo(() => projectLibraries(installation.libraries, fullProject.libraries), [installation.libraries, fullProject.libraries]);
+  const setLibraries = (next: typeof libraries) => {
+    projectHistory.commit((current) => ({ ...current, libraries: next }));
+  };
+  const resetLibraries = () => {
+    const defaults = installation.defaults;
+    projectHistory.commit((current) => ({ ...current, libraries: structuredClone(defaults) }));
+  };
+  const [selectedControllerId, setSelectedControllerId] = useState(project.controllers[0]?.id);
+  const activeController = project.controllers.find((controller) => controller.id === selectedControllerId) ?? project.controllers[0];
   const [panel, setPanel] = useState<InspectorPanel>("design");
   const [selectedScreenId, setSelectedScreenId] = useState<string | undefined>(history.project.screens[0]?.id);
   const [selectedCabinetId, setSelectedCabinetId] = useState<string>();
@@ -79,10 +97,11 @@ export default function App() {
   const [snap, setSnap] = useState(true);
   const [isolatedScreen, setIsolatedScreen] = useState(true);
   const [bulkOpen, setBulkOpen] = useState(false);
-  const [filePath, setFilePath] = useState<string>();
-  const [savedProject, setSavedProject] = useState(fullProject);
-  const [status, setStatus] = useState("Pronto");
+  const [filePath, setFilePath] = useState<string | undefined>(recovered?.filePath);
+  const [savedProject, setSavedProject] = useState<LedwallProject | undefined>(recovered ? undefined : fullProject);
+  const [status, setStatus] = useState(recovered ? "Sessione recuperata automaticamente. Salva il progetto per confermarla." : "Pronto");
   const [busy, setBusy] = useState(false);
+  const [exportReview, setExportReview] = useState<{ kind: BatchExportKind; issues: ProjectIssue[] }>();
   const [exportSelection, setExportSelection] = useState<string[] | undefined>();
   const exportScreens = useMemo(() => exportScreenList(fullProject, libraries), [fullProject, libraries]);
   const exportScreenIds = exportScreens.filter((screen) => screen.cabinetCount > 0 &&
@@ -91,6 +110,15 @@ export default function App() {
   const appShell = useRef<HTMLDivElement>(null);
   const closeDialogOpen = useRef(false);
   const hasUnsavedChanges = fullProject !== savedProject;
+  const recovery = useProjectRecovery(fullProject, libraries, hasUnsavedChanges, true, filePath, setStatus);
+  const [saveDecision, setSaveDecision] = useState<((choice: "save" | "discard" | "cancel") => void)>();
+
+  async function confirmProjectReplacement(): Promise<boolean> {
+    if (!hasUnsavedChanges) return true;
+    const choice = await new Promise<"save" | "discard" | "cancel">((resolve) => setSaveDecision(() => resolve));
+    setSaveDecision(undefined);
+    return choice === "discard" || (choice === "save" && await handleSave(false));
+  }
   const viewMode: ViewMode =
     panel === "data" ? "data" : panel === "power" ? "power" : panel === "weight" ? "weight" : panel === "pixelmap" ? "pixelmap" : "design";
   const selectedScreen = project.screens.find((screen) => screen.id === selectedScreenId) ?? project.screens[0];
@@ -102,16 +130,14 @@ export default function App() {
   }, [language, activeCanvas.id]);
 
   const projectStats = useMemo(() => {
-    const totalPixels = project.cabinets.reduce((sum, cabinet) => {
-      const model = libraries.cabinets.find((item) => item.id === cabinet.modelId);
-      return sum + (model ? model.pixelWidth * model.pixelHeight : 0);
-    }, 0);
-    const activePixels = project.cabinets.reduce((sum, cabinet) => {
-      if (cabinet.excludeFromPixelmap) return sum;
-      const model = libraries.cabinets.find((item) => item.id === cabinet.modelId);
-      return sum + (model ? model.pixelWidth * model.pixelHeight : 0);
-    }, 0);
-    return { totalPixels, activePixels, cabinetCount: project.cabinets.length };
+    const models = new Map(libraries.cabinets.map((model) => [model.id, model]));
+    return project.cabinets.reduce((totals, cabinet) => {
+      const model = models.get(cabinet.modelId);
+      const pixels = model ? model.pixelWidth * model.pixelHeight : 0;
+      totals.totalPixels += pixels;
+      if (!cabinet.excludeFromPixelmap) totals.activePixels += pixels;
+      return totals;
+    }, { totalPixels: 0, activePixels: 0, cabinetCount: project.cabinets.length });
   }, [project.cabinets, libraries.cabinets]);
 
   useEffect(() => {
@@ -124,9 +150,11 @@ export default function App() {
         event.preventDefault();
         void handleSave(false);
       } else if (command && event.key.toLowerCase() === "z" && event.shiftKey) {
+        if (editing) return;
         event.preventDefault();
         history.redo();
       } else if (command && event.key.toLowerCase() === "z") {
+        if (editing) return;
         event.preventDefault();
         history.undo();
       } else if (command && event.key.toLowerCase() === "a" && !editing) {
@@ -192,10 +220,14 @@ export default function App() {
         );
         if (choice === (language === "en" ? "Save" : "Salva")) {
           const saved = await handleSave(false);
-          if (saved) await getCurrentWindow().destroy();
+          if (saved) { recovery.discard(); await getCurrentWindow().destroy(); }
         } else if (choice === (language === "en" ? "Don't save" : "Non salvare")) {
+          recovery.discard();
           await getCurrentWindow().destroy();
         }
+      } catch (error) {
+        recovery.resume();
+        setStatus(errorMessage(error));
       } finally {
         closeDialogOpen.current = false;
       }
@@ -212,7 +244,7 @@ export default function App() {
   async function handleSave(saveAs: boolean): Promise<boolean> {
     try {
       setBusy(true);
-      const result = await saveProjectFile(fullProject, saveAs ? undefined : filePath);
+      const result = await saveProjectFile(fullProject, saveAs ? undefined : filePath, libraries);
       if (result) {
         setFilePath(result.path);
         setSavedProject(fullProject);
@@ -229,14 +261,16 @@ export default function App() {
   }
 
   async function handleOpen(): Promise<void> {
+    if (!await confirmProjectReplacement()) return;
     try {
       setBusy(true);
       const result = await openProjectFile();
       if (!result) return;
-      history.replace(result.project);
+      const opened = { ...result.project, libraries: result.project.libraries ?? structuredClone(installation.libraries) };
+      history.replace(opened);
       setExportSelection(undefined);
       setFilePath(result.path);
-      setSavedProject(result.project);
+      setSavedProject(opened);
       const firstCanvas = projectCanvases(result.project)[0];
       setSelectedCanvasId(firstCanvas.id);
       setSelectedScreenId(canvasProject(result.project, firstCanvas.id).screens[0]?.id);
@@ -252,8 +286,9 @@ export default function App() {
     }
   }
 
-  function handleNew(): void {
-    const next = createDefaultProject();
+  async function handleNew(): Promise<void> {
+    if (!await confirmProjectReplacement()) return;
+    const next = { ...createDefaultProject(), libraries: structuredClone(libraries) };
     history.replace(next);
     setExportSelection(undefined);
     setSavedProject(next);
@@ -276,6 +311,25 @@ export default function App() {
     setManualTracePort(undefined);
     setManualPowerLine(undefined);
     setBulkOpen(false);
+  }
+
+  function selectController(id: string): void {
+    projectHistory.endGroup();
+    setSelectedControllerId(id);
+    setManualTracePort(undefined);
+  }
+
+  function addController(): void {
+    if (!activeController) return;
+    const next = addCanvasController(project, activeController);
+    history.commit(() => next);
+    selectController(next.controllers.at(-1)!.id);
+  }
+
+  function removeController(): void {
+    if (project.controllers.length <= 1 || !activeController) return;
+    history.commit((current) => ({ ...current, controllers: current.controllers.filter((item) => item.id !== activeController.id) }));
+    selectController(project.controllers.find((item) => item.id !== activeController.id)!.id);
   }
 
   function addCanvas(): void {
@@ -371,13 +425,9 @@ export default function App() {
       cabinets: current.cabinets.filter((cabinet) => !removedIds.has(cabinet.id)),
       controllers: current.controllers.map((controller) => ({
         ...controller,
-        portRuns: controller.portRuns
-          .map((run) => ({ ...run, cabinetIds: run.cabinetIds.filter((id) => !removedIds.has(id)) }))
-          .filter((run) => run.cabinetIds.length > 0),
+        portRuns: withoutCabinets(controller.portRuns, removedIds),
       })),
-      powerLines: current.powerLines
-        .map((line) => ({ ...line, cabinetIds: line.cabinetIds.filter((id) => !removedIds.has(id)) }))
-        .filter((line) => line.cabinetIds.length > 0),
+      powerLines: withoutCabinets(current.powerLines, removedIds),
     }));
     const remaining = project.screens.find((screen) => screen.id !== selectedScreen.id);
     setSelectedScreenId(remaining?.id);
@@ -415,13 +465,9 @@ export default function App() {
         ),
         controllers: current.controllers.map((controller) => ({
           ...controller,
-          portRuns: controller.portRuns
-            .map((run) => ({ ...run, cabinetIds: run.cabinetIds.filter((id) => !oldIds.has(id)) }))
-            .filter((run) => run.cabinetIds.length > 0),
+          portRuns: withoutCabinets(controller.portRuns, oldIds),
         })),
-        powerLines: current.powerLines
-          .map((line) => ({ ...line, cabinetIds: line.cabinetIds.filter((id) => !oldIds.has(id)) }))
-          .filter((line) => line.cabinetIds.length > 0),
+        powerLines: withoutCabinets(current.powerLines, oldIds),
       };
     });
     setBulkOpen(false);
@@ -442,6 +488,7 @@ export default function App() {
   }
 
   function moveScreen(id: string, canvasX: number, canvasY: number): void {
+    if (project.screens.some((screen) => screen.id === id && screen.canvasX === canvasX && screen.canvasY === canvasY)) return;
     history.commit((current) => ({ ...current, screens: current.screens.map((screen) =>
       screen.id === id ? { ...screen, canvasX, canvasY } : screen,
     ) }));
@@ -454,6 +501,7 @@ export default function App() {
   }
 
   function moveCabinet(id: string, pixelX: number, pixelY: number): void {
+    if (project.cabinets.some((cabinet) => cabinet.id === id && cabinet.pixelX === pixelX && cabinet.pixelY === pixelY)) return;
     history.commit((current) => ({
       ...current,
       cabinets: current.cabinets.map((cabinet) => {
@@ -463,8 +511,8 @@ export default function App() {
           ...cabinet,
           pixelX,
           pixelY,
-          physicalXmm: model ? pixelX * model.pitchMm : cabinet.physicalXmm,
-          physicalYmm: model ? pixelY * model.pitchMm : cabinet.physicalYmm,
+          physicalXmm: model ? cabinet.physicalXmm + (pixelX - cabinet.pixelX) * cabinetPhysicalSize(cabinet, model).width / cabinetPixelSize(cabinet, model).width : cabinet.physicalXmm,
+          physicalYmm: model ? cabinet.physicalYmm + (pixelY - cabinet.pixelY) * cabinetPhysicalSize(cabinet, model).height / cabinetPixelSize(cabinet, model).height : cabinet.physicalYmm,
         };
       }),
     }));
@@ -563,28 +611,17 @@ export default function App() {
       screens: current.screens.map((screen) => ({
         ...screen,
         cabinetIds: screen.cabinetIds.filter((id) => !ids.has(id)),
-        suspensionPoints: screen.suspensionPoints
-          .map((point) => ({
-            ...point,
-            cabinetIds: point.cabinetIds.filter((id) => !ids.has(id)),
-          }))
-          .filter((point) => point.cabinetIds.length > 0),
+        suspensionPoints: withoutCabinets(screen.suspensionPoints, ids),
         supportPlates: screen.supportPlates.filter(
           (plate) => !plate.cabinetIds.some((id) => ids.has(id)),
         ),
-        flybars: screen.flybars
-          .map((flybar) => ({ ...flybar, cabinetIds: flybar.cabinetIds.filter((id) => !ids.has(id)) }))
-          .filter((flybar) => flybar.cabinetIds.length > 0),
+        flybars: withoutCabinets(screen.flybars, ids),
       })),
       controllers: current.controllers.map((controller) => ({
         ...controller,
-        portRuns: controller.portRuns
-          .map((run) => ({ ...run, cabinetIds: run.cabinetIds.filter((id) => !ids.has(id)) }))
-          .filter((run) => run.cabinetIds.length > 0),
+        portRuns: withoutCabinets(controller.portRuns, ids),
       })),
-      powerLines: current.powerLines
-        .map((line) => ({ ...line, cabinetIds: line.cabinetIds.filter((id) => !ids.has(id)) }))
-        .filter((line) => line.cabinetIds.length > 0),
+      powerLines: withoutCabinets(current.powerLines, ids),
     }));
     setSelectedCabinetId(undefined);
     setSelectedCabinetIds([]);
@@ -604,7 +641,7 @@ export default function App() {
       id,
       column: source.column + 1,
       pixelX: source.pixelX + size.width,
-      physicalXmm: source.physicalXmm + model.widthMm,
+      physicalXmm: source.physicalXmm + cabinetPhysicalSize(source, model).width,
     };
     history.commit((current) => ({
       ...current,
@@ -617,7 +654,7 @@ export default function App() {
   }
 
   function autoWire(allScreens = false): void {
-    const controller = project.controllers[0];
+    const controller = activeController;
     const controllerModel = libraries.controllers.find((model) => model.id === controller?.modelId);
     if (!controller || !controllerModel) return;
     const runs: PortRun[] = [];
@@ -640,12 +677,16 @@ export default function App() {
       return;
     }
     const configuredRuns = merged.runs;
-    const totalPixels = projectStats.activePixels;
-    const capacity = calculateControllerCapacity(controllerModel, controller);
-    if (totalPixels > capacity.totalCapacityPixels) warnings.push(`Pixel totali ${formatInt(totalPixels)} oltre il limite ${formatInt(capacity.totalCapacityPixels)}.`);
+    const candidate = { ...controller, portRuns: configuredRuns };
+    const totalPixels = calculatePortMetrics(project, libraries, candidate).reduce((sum, metric) => sum + metric.loadingPixels, 0);
+    const capacity = calculateControllerCapacity(controllerModel, candidate, controllerCabinetModels(project, libraries, candidate));
+    if (totalPixels > capacity.totalCapacityPixels) {
+      setStatus(`Carico ${formatInt(totalPixels)} px oltre il limite ${formatInt(capacity.totalCapacityPixels)}. Aggiungi un controller e distribuisci gli schermi.`);
+      return;
+    }
     if (runs.length > controllerModel.ethernetPorts) warnings.push(`Richieste ${runs.length} porte, disponibili ${controllerModel.ethernetPorts}.`);
     if (controller.mode.redundancy && configuredRuns.some((run) => run.backupPortNumber === undefined)) warnings.push("Porte insufficienti per un backup interno completo; usare il secondo controller.");
-    history.commit((current) => ({ ...current, controllers: current.controllers.map((item, index) => index === 0 ? { ...item, portRuns: configuredRuns } : item) }));
+    history.commit((current) => ({ ...current, controllers: current.controllers.map((item) => item.id === controller.id ? { ...item, portRuns: configuredRuns } : { ...item, portRuns: withoutCabinets(item.portRuns, targetIds) }) }));
     setManualTracePort(undefined);
     setStatus(warnings.length ? warnings.at(-1)! : `Cablaggio creato su ${configuredRuns.length} porte`);
   }
@@ -657,16 +698,8 @@ export default function App() {
         ? [selectedCabinetId]
         : [];
     if (!selectedIds.length) return;
-    history.commit((current) => {
-      const controller = current.controllers[0];
-      let runs = controller.portRuns;
-      selectedIds.forEach((cabinetId) => {
-        runs = portNumber === undefined
-          ? removeCabinetFromPortRuns(runs, cabinetId)
-          : appendCabinetToPortRun(runs, portNumber, cabinetId);
-      });
-      return { ...current, controllers: [{ ...controller, portRuns: runs }, ...current.controllers.slice(1)] };
-    });
+    if (!activeController) return;
+    history.commit((current) => assignControllerPort(current, activeController.id, portNumber, selectedIds));
     setManualTracePort(portNumber);
     setStatus(
       portNumber === undefined
@@ -676,10 +709,13 @@ export default function App() {
   }
 
   function startNewDataPort(): void {
-    const controller = project.controllers[0];
+    const controller = activeController;
     const model = libraries.controllers.find((item) => item.id === controller?.modelId);
     if (!controller || !model || selectedCabinetIds.length === 0) return;
-    const usedPorts = new Set(controller.portRuns.map((run) => run.portNumber));
+    const usedPorts = new Set(controller.portRuns.flatMap((run) =>
+      controller.mode.redundancy && run.backupPortNumber !== undefined
+        ? [run.portNumber, run.backupPortNumber] : [run.portNumber],
+    ));
     const nextPort = Array.from(
       { length: model.ethernetPorts },
       (_, index) => index + 1,
@@ -693,7 +729,7 @@ export default function App() {
 
   function traceCabinet(cabinetId: string): void {
     if (manualTracePort === undefined) return;
-    const activeRun = project.controllers[0]?.portRuns.find(
+    const activeRun = activeController?.portRuns.find(
       (run) => run.portNumber === manualTracePort,
     );
     const cabinet = project.cabinets.find((item) => item.id === cabinetId);
@@ -702,23 +738,13 @@ export default function App() {
     setSelectedScreenId(cabinet.screenId);
     if (activeRun?.cabinetIds.includes(cabinetId)) return;
 
-    history.commit((current) => {
-      const controller = current.controllers[0];
-      const runs = appendCabinetToPortRun(
-        controller.portRuns,
-        manualTracePort,
-        cabinetId,
-      );
-      return {
-        ...current,
-        controllers: [{ ...controller, portRuns: runs }, ...current.controllers.slice(1)],
-      };
-    });
+    if (!activeController) return;
+    history.commit((current) => assignControllerPort(current, activeController.id, manualTracePort, [cabinetId]));
     setStatus(`Cabinet aggiunto alla traccia P-${manualTracePort}`);
   }
 
   function activateManualTrace(portNumber: number): void {
-    const run = project.controllers[0]?.portRuns.find(
+    const run = activeController?.portRuns.find(
       (item) => item.portNumber === portNumber,
     );
     const lastCabinetId = run?.cabinetIds.at(-1);
@@ -738,21 +764,18 @@ export default function App() {
 
   function undoManualTraceStep(): void {
     if (manualTracePort === undefined) return;
-    const controller = project.controllers[0];
+    const controller = activeController;
     if (!controller) return;
     const preview = undoLastCabinetFromPortRun(controller.portRuns, manualTracePort);
     history.commit((current) => {
-      const currentController = current.controllers[0];
+      const currentController = current.controllers.find((item) => item.id === controller.id)!;
       const result = undoLastCabinetFromPortRun(
         currentController.portRuns,
         manualTracePort,
       );
       return {
         ...current,
-        controllers: [
-          { ...currentController, portRuns: result.runs },
-          ...current.controllers.slice(1),
-        ],
+        controllers: current.controllers.map((item) => item.id === currentController.id ? { ...item, portRuns: result.runs } : item),
       };
     });
     selectCabinet(preview.nextCabinetId);
@@ -767,8 +790,8 @@ export default function App() {
     if (!selectedCabinetId) return;
     history.commit((current) => ({
       ...current,
-      controllers: current.controllers.map((controller, controllerIndex) =>
-        controllerIndex !== 0
+      controllers: current.controllers.map((controller) =>
+        controller.id !== activeController?.id
           ? controller
           : {
               ...controller,
@@ -1020,7 +1043,11 @@ export default function App() {
     }));
   }
 
-  async function exportBatch(kind: BatchExportKind): Promise<void> {
+  async function exportBatch(kind: BatchExportKind, reviewed = false): Promise<void> {
+    const technical = kind === "technicalPdf" || kind === "wiringPdf";
+    const issues = validateProject(fullProject, libraries, { screenIds: exportScreenIds,
+      wiring: technical, power: technical, rigging: kind === "technicalPdf", requireCanvasFit: kind === "masterPng", language });
+    if (!reviewed && issues.length) { setExportReview({ kind, issues }); return; }
     try {
       setBusy(true);
       setStatus(language === "en" ? "Preparing export…" : "Preparazione export…");
@@ -1044,10 +1071,10 @@ export default function App() {
           <div><strong>LEDWALL</strong><small>DESIGNER</small></div>
         </div>
         <div className="file-actions">
-          <button onClick={handleNew}>Nuovo</button>
-          <button onClick={() => void handleOpen()}>Apri</button>
-          <button onClick={() => void handleSave(false)}>Salva</button>
-          <button onClick={() => void handleSave(true)}>Salva con nome</button>
+          <button disabled={busy || Boolean(saveDecision)} onClick={() => void handleNew()}>Nuovo</button>
+          <button disabled={busy || Boolean(saveDecision)} onClick={() => void handleOpen()}>Apri</button>
+          <button disabled={busy} onClick={() => void handleSave(false)}>Salva</button>
+          <button disabled={busy} onClick={() => void handleSave(true)}>Salva con nome</button>
         </div>
         <div className="project-heading">
           <strong>{project.metadata.projectName}</strong>
@@ -1136,6 +1163,9 @@ export default function App() {
           project={project}
           libraries={libraries}
           viewMode={viewMode}
+          selectedControllerId={activeController?.id}
+          onBeginInteraction={projectHistory.beginGroup}
+          onEndInteraction={projectHistory.endGroup}
           zoom={zoom}
           selectedScreenId={selectedScreenId}
           isolatedScreen={isolatedScreen}
@@ -1155,7 +1185,7 @@ export default function App() {
           onTracePowerCabinet={tracePowerCabinet}
           onFinishTrace={manualTracePort !== undefined ? finishManualTrace : finishManualPowerTrace}
         />
-        <div className="statusbar"><span className={busy ? "status-dot busy" : "status-dot"} /><span>{busy ? "Elaborazione…" : status}</span><span className="status-spacer" /><span>Offline</span><span>Front View</span></div>
+        <div className="statusbar"><span className={busy ? "status-dot busy" : "status-dot"} /><span>{busy ? "Elaborazione…" : status}</span><span className="status-spacer" /><span>Offline</span><span>{(viewMode === "data" || viewMode === "power") && project.wiringView === "rear" ? "Rear View" : "Front View"}</span></div>
       </main>
 
       <Inspector
@@ -1163,6 +1193,10 @@ export default function App() {
         project={project}
         libraries={libraries}
         canvases={canvases}
+        selectedControllerId={activeController?.id}
+        onSelectController={selectController}
+        onAddController={addController}
+        onRemoveController={removeController}
         selectedCanvasId={activeCanvas.id}
         onSelectCanvas={selectCanvas}
         onAddCanvas={addCanvas}
@@ -1210,16 +1244,35 @@ export default function App() {
       />
 
       {bulkOpen && <BulkGridModal libraries={libraries} onClose={() => setBulkOpen(false)} onCreate={createBulk} />}
+      {saveDecision && <div className="modal-backdrop"><div className="modal" role="dialog" aria-modal="true" aria-labelledby="save-changes-title">
+        <div className="modal-header"><h2 id="save-changes-title">{language === "en" ? "Unsaved changes" : "Modifiche non salvate"}</h2></div>
+        <div className="modal-body">{language === "en" ? "Save the current project before continuing?" : "Salvare il progetto corrente prima di continuare?"}</div>
+        <div className="modal-footer">
+          <button className="button secondary" onClick={() => saveDecision("cancel")}>Annulla</button>
+          <button className="button danger" onClick={() => saveDecision("discard")}>{language === "en" ? "Discard" : "Non salvare"}</button>
+          <button className="button primary" onClick={() => saveDecision("save")}>Salva</button>
+        </div>
+      </div></div>}
+      {exportReview && <div className="modal-backdrop"><div className="modal" role="dialog" aria-modal="true" aria-labelledby="export-review-title">
+        <div className="modal-header"><h2 id="export-review-title">{language === "en" ? "Check before export" : "Verifica prima dell’export"}</h2></div>
+        <div className="modal-body" style={{ maxHeight: "55vh", overflowY: "auto" }}>
+          {exportReview.issues.map((issue, index) => <p className={issue.severity === "error" ? "warning-copy" : "empty-copy"} key={index} data-user-text>
+            <strong>{issue.severity === "error" ? (language === "en" ? "ERROR" : "ERRORE") : (language === "en" ? "WARNING" : "AVVISO")}</strong> · {issue.message}
+          </p>)}
+        </div>
+        <div className="modal-footer">
+          <button className="button secondary" onClick={() => setExportReview(undefined)}>Annulla</button>
+          <button className="button primary" disabled={exportReview.issues.some((issue) => ["missing-cabinet-model", "invalid-geometry", "invalid-power-settings"].includes(issue.code))} onClick={() => {
+            const kind = exportReview.kind; setExportReview(undefined); void exportBatch(kind, true);
+          }}>{exportReview.issues.some((issue) => issue.severity === "error") ? (language === "en" ? "Export draft" : "Esporta bozza") : (language === "en" ? "Export" : "Esporta")}</button>
+        </div>
+      </div></div>}
     </div>
   );
 }
 
 function panelLabel(panel: InspectorPanel): string {
   return PANELS.find((item) => item.id === panel)?.label ?? panel;
-}
-
-function formatInt(value: number): string {
-  return new Intl.NumberFormat(numberLocale(), { maximumFractionDigits: 0 }).format(value);
 }
 
 function errorMessage(error: unknown): string {

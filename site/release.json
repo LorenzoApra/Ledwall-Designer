@@ -1,9 +1,9 @@
 {
-  "version": "1.0.0",
+  "version": "1.0.4",
   "repository": "LorenzoApra/Ledwall-Designer",
   "assets": {
-    "macos-arm64": "Ledwall-Designer-1.0.0-macos-arm64.dmg",
-    "macos-x64": "Ledwall-Designer-1.0.0-macos-x64.dmg",
-    "windows-x64": "Ledwall-Designer-1.0.0-windows-x64-setup.exe"
+    "macos-arm64": "Ledwall-Designer-1.0.4-macos-arm64.dmg",
+    "macos-x64": "Ledwall-Designer-1.0.4-macos-x64.dmg",
+    "windows-x64": "Ledwall-Designer-1.0.4-windows-x64-setup.exe"
   }
 }

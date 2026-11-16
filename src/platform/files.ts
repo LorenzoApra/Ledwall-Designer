@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import type { LedwallProject } from "../domain/types";
+import type { AppLibraries, LedwallProject } from "../domain/types";
+import { portableProject } from "../domain/projectLibraries";
 import { readLanguage, translateText } from "../i18n";
 import { normalizeProjectCanvases } from "../domain/canvases";
 
@@ -15,12 +16,13 @@ export function isTauriRuntime(): boolean {
 export async function saveProjectFile(
   project: LedwallProject,
   existingPath?: string,
+  libraries?: AppLibraries,
 ): Promise<SavedFile | null> {
-  const contents = JSON.stringify(project, null, 2);
+  const contents = JSON.stringify(libraries ? portableProject(project, libraries) : project, null, 2);
   const defaultName = versionedFilename(project, undefined, "lwd");
   if (isTauriRuntime()) {
     const path =
-      (existingPath ? replaceFilename(existingPath, defaultName) : undefined) ??
+      existingPath ??
       (await save({
         title: readLanguage() === "en" ? "Save Ledwall Designer project" : "Salva progetto Ledwall Designer",
         defaultPath: defaultName,
@@ -105,14 +107,10 @@ export function versionedFilename(
   return `${parts.join(" - ")}.${extension.replace(/^\./, "")}`;
 }
 
-function replaceFilename(path: string, filename: string): string {
-  const separatorIndex = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
-  return separatorIndex >= 0 ? `${path.slice(0, separatorIndex + 1)}${filename}` : filename;
-}
-
 export function parseProject(contents: string): LedwallProject {
   const project = JSON.parse(contents) as Partial<LedwallProject>;
   if (
+    !project || typeof project !== "object" ||
     (project.schemaVersion !== 1 && project.schemaVersion !== 2) ||
     !Array.isArray(project.screens) ||
     !Array.isArray(project.cabinets) ||
@@ -125,6 +123,15 @@ export function parseProject(contents: string): LedwallProject {
     throw new Error("Il file contiene canvas non validi.");
   }
   const normalized = project as LedwallProject;
+  if (!normalized.metadata || !normalized.electrical || !normalized.id ||
+      !Number.isFinite(normalized.canvasWidth) || normalized.canvasWidth < 1 ||
+      !Number.isFinite(normalized.canvasHeight) || normalized.canvasHeight < 1) {
+    throw new Error("Il file non e un progetto Ledwall Designer supportato.");
+  }
+  if (normalized.libraries && ["cabinets", "controllers", "flybars", "accessories"].some((key) =>
+    !Array.isArray(normalized.libraries![key as keyof AppLibraries]))) {
+    throw new Error("Il file contiene librerie integrate non valide.");
+  }
   normalized.cabinets = normalized.cabinets.map((cabinet) => ({
     ...cabinet,
     excludeFromPixelmap: cabinet.excludeFromPixelmap ?? false,

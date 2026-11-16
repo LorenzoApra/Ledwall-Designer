@@ -4,20 +4,11 @@ import bundledLibraryCsv from "../data/ledwall-library.csv?raw";
 import { parseLibraryCsv } from "../domain/libraryCsv";
 import type { AppLibraries } from "../domain/types";
 
+import { mergeBundledLibraryAdditions } from "../domain/libraries";
+export { mergeBundledLibraryAdditions } from "../domain/libraries";
+
 const STORAGE_KEY = "ledwall-designer:libraries:v1";
 const BUNDLED_LIBRARIES = parseLibraryCsv(bundledLibraryCsv, DEFAULT_LIBRARIES).libraries;
-
-export function mergeBundledLibraryAdditions(
-  bundled: AppLibraries,
-  stored: AppLibraries,
-): AppLibraries {
-  return {
-    cabinets: mergeById(bundled.cabinets, stored.cabinets),
-    controllers: mergeById(bundled.controllers, stored.controllers),
-    flybars: mergeById(bundled.flybars, stored.flybars),
-    accessories: mergeById(bundled.accessories, stored.accessories),
-  };
-}
 
 function readLibraries(): AppLibraries {
   try {
@@ -37,24 +28,19 @@ function readLibraries(): AppLibraries {
   }
 }
 
-function mergeById<T extends { id: string }>(bundled: T[], stored: T[]): T[] {
-  const storedIds = new Set(stored.map((item) => item.id));
-  return [...stored, ...bundled.filter((item) => !storedIds.has(item.id))];
-}
-
 export function useLibraries() {
   const [libraries, setLibrariesState] = useState<AppLibraries>(readLibraries);
 
   const setLibraries = useCallback((next: AppLibraries) => {
-    setLibrariesState(next);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    setLibrariesState(next);
   }, []);
 
   const resetLibraries = useCallback(() => {
     const defaults = structuredClone(BUNDLED_LIBRARIES);
-    setLibrariesState(defaults);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(defaults));
+    setLibrariesState(defaults);
   }, []);
 
-  return { libraries, setLibraries, resetLibraries };
+  return { libraries, setLibraries, resetLibraries, defaults: BUNDLED_LIBRARIES };
 }

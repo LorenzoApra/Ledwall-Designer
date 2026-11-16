@@ -1,5 +1,6 @@
 import { jsPDF } from "jspdf";
-import { calculatePortMetrics } from "../domain/capacity";
+import { calculatePortMetrics, controllerDiagnostics } from "../domain/capacity";
+import { formatDecimal, formatInt } from "../domain/format";
 import { calculatePowerLineMetrics } from "../domain/electrical";
 import { calculateScreenPixelBounds } from "../domain/geometry";
 import { calculateProjectTotals } from "../domain/projectMetrics";
@@ -7,10 +8,11 @@ import { calculateFlybarMetrics } from "../domain/flybars";
 import type { AppLibraries, LedwallProject } from "../domain/types";
 import { renderWiringCanvas } from "./wiringCanvas";
 import { renderRiggingCanvas } from "./riggingCanvas";
-import { numberLocale, translateText, type AppLanguage } from "../i18n";
+import { translateText, type AppLanguage } from "../i18n";
 import { canvasProject, projectCanvases } from "../domain/canvases";
 import { selectedCanvasProjects } from "./selection";
 import { renderScreenPixelmap } from "./pixelmap";
+import { validateProject } from "../domain/projectValidation";
 
 export function createTechnicalPdf(
   project: LedwallProject,
@@ -26,12 +28,25 @@ export function createTechnicalPdf(
   return new Uint8Array(pdf.output("arraybuffer"));
 }
 
-function appendTechnicalReport(pdf: jsPDF, project: LedwallProject, libraries: AppLibraries, language: AppLanguage): void {
+function appendTechnicalReport(pdf: jsPDF, project: LedwallProject, libraries: AppLibraries, language: AppLanguage, context = project): void {
   const cabinetIds = new Set(project.cabinets.map((cabinet) => cabinet.id));
   const totals = calculateProjectTotals(project, libraries);
   const powerMetrics = calculatePowerLineMetrics(project, libraries);
   let y = drawHeader(pdf, project, `RELAZIONE TECNICA - ${projectCanvases(project)[0].name}`, false);
+  const issues = validateProject(context, libraries, { screenIds: project.screens.map((screen) => screen.id), language });
+  if (issues.length) {
+    const draft = issues.some((issue) => issue.severity === "error");
+    y = drawSectionTitle(pdf, draft ? (language === "en" ? "DRAFT - project checks" : "BOZZA - verifiche progetto") : (language === "en" ? "Project checks" : "Verifiche progetto"), y);
+    for (const issue of issues) {
+      pdf.setFontSize(8);
+      const lines = pdf.splitTextToSize(`${issue.severity.toUpperCase()} - ${translateText(issue.message, language)}`, 174) as string[];
+      y = ensureSpace(pdf, project, y, lines.length * 4 + 3);
+      pdf.text(lines, 18, y);
+      y += lines.length * 4 + 3;
+    }
+  }
 
+  y = ensureSpace(pdf, project, y, 36);
   y = drawSectionTitle(pdf, "Riepilogo canvas", y);
   y = drawKeyValues(
     pdf,
@@ -49,6 +64,7 @@ function appendTechnicalReport(pdf: jsPDF, project: LedwallProject, libraries: A
   y = ensureSpace(pdf, project, y, 45);
   y = drawSectionTitle(pdf, "Schermi", y);
   for (const screen of project.screens) {
+    y = ensureSpace(pdf, project, y, 7);
     const bounds = calculateScreenPixelBounds(screen, project.cabinets, libraries.cabinets);
     pdf.setFont("helvetica", "normal");
     pdf.setFontSize(9);
@@ -65,7 +81,8 @@ function appendTechnicalReport(pdf: jsPDF, project: LedwallProject, libraries: A
     y = ensureSpace(pdf, project, y, 48);
     const model = libraries.controllers.find((item) => item.id === controller.modelId);
     if (!model) continue;
-    const portMetrics = calculatePortMetrics(project, libraries, controller);
+    const completeController = context.controllers.find((item) => item.id === controller.id) ?? controller;
+    const portMetrics = calculatePortMetrics(context, libraries, completeController).filter((metric) => metric.run.cabinetIds.some((id) => cabinetIds.has(id)));
     y = drawSectionTitle(pdf, `Controller - ${controller.name}`, y);
     y = drawKeyValues(
       pdf,
@@ -80,6 +97,13 @@ function appendTechnicalReport(pdf: jsPDF, project: LedwallProject, libraries: A
       pdf.setFontSize(8.5);
       pdf.text(`Porta ${metric.run.portNumber}: ${metric.run.cabinetIds.filter((id) => cabinetIds.has(id)).length} cabinet`, 18, y);
       y += 4.5;
+    }
+    for (const diagnostic of controllerDiagnostics(context, libraries, completeController)) {
+      pdf.setFontSize(8);
+      const lines = pdf.splitTextToSize(translateText(diagnostic, language), 174) as string[];
+      y = ensureSpace(pdf, project, y, lines.length * 4 + 3);
+      pdf.text(lines, 18, y);
+      y += lines.length * 4 + 3;
     }
   }
 
@@ -108,12 +132,14 @@ function appendTechnicalReport(pdf: jsPDF, project: LedwallProject, libraries: A
   const quantities = new Map<string, number>();
   project.cabinets.forEach((cabinet) => quantities.set(cabinet.modelId, (quantities.get(cabinet.modelId) ?? 0) + 1));
   quantities.forEach((quantity, modelId) => {
+    y = ensureSpace(pdf, project, y, 7);
     const model = libraries.cabinets.find((item) => item.id === modelId);
     pdf.setFontSize(9);
     pdf.text(`${quantity} x ${model?.manufacturer ?? ""} ${model?.name ?? modelId}`, 18, y);
     y += 5;
   });
   project.controllers.forEach((controller) => {
+    y = ensureSpace(pdf, project, y, 7);
     const model = libraries.controllers.find((item) => item.id === controller.modelId);
     pdf.text(`1 x ${model?.manufacturer ?? "NovaStar"} ${model?.name ?? controller.modelId}`, 18, y);
     y += 5;
@@ -133,6 +159,7 @@ function appendTechnicalReport(pdf: jsPDF, project: LedwallProject, libraries: A
     flybarQuantities.set(flybar.modelId, (flybarQuantities.get(flybar.modelId) ?? 0) + 1),
   );
   flybarQuantities.forEach((quantity, modelId) => {
+    y = ensureSpace(pdf, project, y, 7);
     const model = libraries.flybars.find((item) => item.id === modelId);
     pdf.text(`${quantity} x flybar ${model?.manufacturer ?? ""} ${model?.name ?? modelId}`, 18, y);
     y += 5;
@@ -206,7 +233,7 @@ export function createWiringPdf(
   return new Uint8Array(pdf.output("arraybuffer"));
 }
 
-function appendWiringReport(pdf: jsPDF, project: LedwallProject, libraries: AppLibraries, language: AppLanguage): void {
+function appendWiringReport(pdf: jsPDF, project: LedwallProject, libraries: AppLibraries, language: AppLanguage, context = project): void {
   let pageIndex = 0;
   project.screens.forEach((screen) => {
     const screenCabinets = project.cabinets.filter((cabinet) => cabinet.screenId === screen.id);
@@ -220,7 +247,10 @@ function appendWiringReport(pdf: jsPDF, project: LedwallProject, libraries: AppL
         return;
       }
       const canvas = renderWiringCanvas(project, libraries, screen, mode, language);
-      const legend = wiringLegend(project, libraries, screen.id, mode, language);
+      const legend = wiringLegend(context, libraries, screen.id, mode, language);
+      const issues = validateProject(context, libraries, { screenIds: [screen.id], wiring: mode === "data", power: mode === "power", rigging: false, language });
+      if (issues.some((issue) => issue.severity === "error")) legend.heading = `${language === "en" ? "DRAFT" : "BOZZA"} - ${legend.heading}`;
+      legend.rows.push(...issues.map((issue) => `${issue.severity.toUpperCase()} - ${translateText(issue.message, language)}`));
       pdf.setFont("helvetica", "normal");
       pdf.setFontSize(8);
       const blocks = legend.rows.map((row) => pdf.splitTextToSize(row, 184) as string[]);
@@ -273,7 +303,7 @@ export function createTechnicalBatchPdf(project: LedwallProject, libraries: AppL
   localizePdf(pdf, language);
   selectedCanvasProjects(project, screenIds).forEach((scope, index) => {
     if (index) pdf.addPage("a4", "portrait");
-    appendTechnicalReport(pdf, scope, libraries, language);
+    appendTechnicalReport(pdf, scope, libraries, language, canvasProject(project, projectCanvases(scope)[0].id));
   });
   addPageNumbers(pdf);
   return new Uint8Array(pdf.output("arraybuffer"));
@@ -284,7 +314,7 @@ export function createWiringBatchPdf(project: LedwallProject, libraries: AppLibr
   localizePdf(pdf, language);
   selectedCanvasProjects(project, screenIds).forEach((scope, index) => {
     if (index) pdf.addPage("a3", "landscape");
-    appendWiringReport(pdf, scope, libraries, language);
+    appendWiringReport(pdf, scope, libraries, language, canvasProject(project, projectCanvases(scope)[0].id));
   });
   addPageNumbers(pdf);
   return new Uint8Array(pdf.output("arraybuffer"));
@@ -352,21 +382,17 @@ function wiringLegend(
       ),
     };
   }
-  const controller = project.controllers[0];
-  const model = libraries.controllers.find((item) => item.id === controller?.modelId);
-  const metrics = controller ? calculatePortMetrics(project, libraries, controller) : [];
-  const rows = controller?.portRuns.filter((run) => run.cabinetIds.some((id) => screenIds.has(id))).map(
-    (run) => {
+  const rows = project.controllers.flatMap((controller, controllerIndex) => {
+    const metrics = calculatePortMetrics(project, libraries, controller);
+    return controller.portRuns.filter((run) => run.cabinetIds.some((id) => screenIds.has(id))).map((run) => {
       const metric = metrics.find((item) => item.run.id === run.id);
-      const load = metric
-        ? ` | ${language === "en" ? "load" : "carico"} ${formatInt(metric.loadingPixels)} px (${formatDecimal(metric.utilizationPercent)}%` +
-          `${metric.virtualPixels ? `, ${formatInt(metric.virtualPixels)} ${language === "en" ? "virtual" : "virtuali"}` : ""})`
-        : "";
-      return `Main P-${run.portNumber} -> ${language === "en" ? "internal backup" : "backup interno"} P-${run.backupPortNumber ?? (language === "en" ? "N/A" : "N/D")} | ` +
+      const load = metric ? ` | ${language === "en" ? "load" : "carico"} ${formatInt(metric.loadingPixels)} / ${formatInt(metric.capacityPixels)} px (${formatDecimal(metric.utilizationPercent)}%)` : "";
+      return `C-${controllerIndex + 1} ${controller.name} | Main P-${run.portNumber} -> ${language === "en" ? "internal backup" : "backup interno"} P-${run.backupPortNumber ?? "N/A"} | ` +
         `${run.backupControllerName ?? (language === "en" ? "backup controller not specified" : "backup controller non definito")}${load}`;
-    },
-  );
-  return { heading: `Backup - ${controller?.name ?? "N/D"} (${model?.name ?? "N/D"})`, rows: rows ?? [] };
+    });
+  });
+  return { heading: language === "en" ? "Controllers, main routes and backups" : "Controller, percorsi main e backup", rows };
+
 }
 
 function drawHeader(
@@ -447,12 +473,4 @@ function addPageNumbers(pdf: jsPDF): void {
       { align: "right" },
     );
   }
-}
-
-function formatInt(value: number): string {
-  return new Intl.NumberFormat(numberLocale(), { maximumFractionDigits: 0 }).format(value);
-}
-
-function formatDecimal(value: number): string {
-  return new Intl.NumberFormat(numberLocale(), { maximumFractionDigits: 1 }).format(value);
 }

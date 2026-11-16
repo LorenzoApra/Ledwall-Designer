@@ -6,7 +6,7 @@ const pkg = JSON.parse(await read('package.json'));
 const tauri = JSON.parse(await read('src-tauri/tauri.conf.json'));
 const cargo = await read('src-tauri/Cargo.toml');
 const lock = await read('src-tauri/Cargo.lock');
-assert.equal(pkg.version, '1.0.0');
+assert.match(pkg.version, /^\d+\.\d+\.\d+$/);
 assert.equal(tauri.version, pkg.version);
 assert(cargo.includes(`version = "${pkg.version}"`));
 assert(lock.includes(`name = "ledwall-designer"\nversion = "${pkg.version}"`));

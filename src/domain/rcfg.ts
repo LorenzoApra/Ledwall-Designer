@@ -11,14 +11,22 @@ export interface RcfgCabinetData {
 }
 
 export function parseRcfgFile(fileName: string, bytes: Uint8Array): RcfgCabinetData {
-  let xmlBytes = bytes;
   if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
     const entries = unzipSync(bytes);
-    const xmlEntry = Object.entries(entries).find(([name]) => name.toLowerCase().endsWith(".xml"));
-    if (!xmlEntry) throw new Error("Il pacchetto RCFGX non contiene un file XML leggibile.");
-    xmlBytes = xmlEntry[1];
+    const xmlEntries = Object.entries(entries).filter(([name]) => name.toLowerCase().endsWith(".xml"));
+    for (const [, xmlBytes] of xmlEntries) {
+      const xml = decodeXml(xmlBytes);
+      if (/<ScanBoardProperty[\s>]/i.test(xml)) return parseRcfgXml(fileName, xml);
+    }
+    throw new Error("Il pacchetto RCFGX non contiene un file XML leggibile.");
   }
-  return parseRcfgXml(fileName, new TextDecoder().decode(xmlBytes));
+  return parseRcfgXml(fileName, decodeXml(bytes));
+}
+
+function decodeXml(bytes: Uint8Array): string {
+  const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le"
+    : bytes[0] === 0xfe && bytes[1] === 0xff ? "utf-16be" : "utf-8";
+  return new TextDecoder(encoding).decode(bytes);
 }
 
 export function parseRcfgXml(fileName: string, xml: string): RcfgCabinetData {
@@ -33,8 +41,8 @@ export function parseRcfgXml(fileName: string, xml: string): RcfgCabinetData {
   if (!pixelWidth || !pixelHeight) {
     throw new Error("Risoluzione cabinet Width/Height non trovata nel file NovaStar.");
   }
-  const moduleXml = blockText(xml, "StandardLedModuleProp");
-  const versionXml = blockText(xml, "ConfigFileVersion");
+  const moduleXml = tagText(xml, "StandardLedModuleProp");
+  const versionXml = tagText(xml, "ConfigFileVersion");
   const rawScan = tagText(moduleXml, "ScanType");
   return {
     fileName,
@@ -52,13 +60,9 @@ function tagText(xml: string, tag: string): string {
   return match?.[1]?.trim() ?? "";
 }
 
-function blockText(xml: string, tag: string): string {
-  return tagText(xml, tag);
-}
-
 function optionalNumber(value?: string): number | undefined {
   const parsed = Number(value);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined;
 }
 
 function normalizeScan(value: string): string {

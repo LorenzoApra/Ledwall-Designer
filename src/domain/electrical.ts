@@ -1,6 +1,7 @@
 import { createId } from "./id";
 import { portColor } from "./wiring";
 import { orderCabinetsByPattern } from "./cablingPatterns";
+import { withoutCabinets } from "./cabinetReferences";
 import type {
   AppLibraries,
   CabinetInstance,
@@ -59,12 +60,7 @@ export function removeCabinetFromPowerLines(
   lines: PowerLine[],
   cabinetId: string,
 ): PowerLine[] {
-  return lines
-    .map((line) => ({
-      ...line,
-      cabinetIds: line.cabinetIds.filter((id) => id !== cabinetId),
-    }))
-    .filter((line) => line.cabinetIds.length > 0);
+  return withoutCabinets(lines, new Set([cabinetId]));
 }
 
 export function appendCabinetToPowerLine(

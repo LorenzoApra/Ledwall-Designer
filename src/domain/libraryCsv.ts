@@ -6,7 +6,9 @@ import type {
   ControllerModel,
   FlybarMode,
   FlybarModel,
+  ReceivingCardDriver,
 } from "./types";
+import { upgradeControllerSpecification } from "./libraries";
 
 export interface LibraryCsvResult {
   libraries: AppLibraries;
@@ -49,11 +51,13 @@ export function parseLibraryCsv(csv: string, base: AppLibraries): LibraryCsvResu
         powerMaxW: numberValue(record.power_max_w),
         powerAverageW: numberValue(record.power_average_w),
         receivingCard: optional(record.receiving_card),
+        receivingCardDriver: (["pwm", "common"] as const).includes(record.receiving_driver as ReceivingCardDriver)
+          ? record.receiving_driver as ReceivingCardDriver : undefined,
         notes: optional(record.notes),
         sourceLabel: optional(record.source_label),
       });
     } else if (type === "sending_card" || type === "controller") {
-      const family = (["MCTRL", "VX", "MX/COEX", "Taurus"] as const).includes(record.family as ControllerModel["family"])
+      const family = (["MSD", "MCTRL", "VX", "MX/COEX", "Taurus"] as const).includes(record.family as ControllerModel["family"])
         ? record.family as ControllerModel["family"]
         : "MCTRL";
       controllers.push({
@@ -77,7 +81,18 @@ export function parseLibraryCsv(csv: string, base: AppLibraries): LibraryCsvResu
           frameRates: listNumbers(record.frame_rates),
         },
         sourceUrl: record.source_url ?? "",
+        specificationRevision: numberValue(record.specification_revision) || undefined,
         notes: optional(record.notes),
+        loading: record.loading_protocol === "coex-1g" ? {
+          protocol: "coex-1g",
+          optimized10BitPixelsPerSecond: numberValue(record.bandwidth_10bit_optimized_pps),
+          minRectangleWidthPixels: numberValue(record.min_rectangle_width_pixels),
+          maxReceivingCardsPerPort: numberValue(record.max_receiving_cards_per_port),
+          totalCapacity10Bit: numberValue(record.total_capacity_10bit) || undefined,
+          totalCapacityOptimized10Bit: numberValue(record.total_capacity_10bit_optimized) || undefined,
+          totalCapacity12Bit: numberValue(record.total_capacity_12bit) || undefined,
+          referenceFrameRate: numberValue(record.capacity_reference_rate) || 60,
+        } : base.controllers.find((model) => model.id === record.id && model.family === family)?.loading,
       });
     } else if (type === "flybar") {
       const supportedModes = (record.supported_modes || "hanging")
@@ -123,7 +138,9 @@ export function parseLibraryCsv(csv: string, base: AppLibraries): LibraryCsvResu
   return {
     libraries: {
       cabinets: cabinets.length ? uniqueById(cabinets) : structuredClone(base.cabinets),
-      controllers: controllers.length ? uniqueById(controllers) : structuredClone(base.controllers),
+      controllers: controllers.length ? uniqueById(controllers).map((model) =>
+        upgradeControllerSpecification(model, base.controllers.find((item) => item.id === model.id)),
+      ) : structuredClone(base.controllers),
       flybars: flybars.length ? uniqueById(flybars) : structuredClone(base.flybars),
       accessories: accessories.length ? uniqueById(accessories) : structuredClone(base.accessories),
     },

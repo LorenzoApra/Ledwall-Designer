@@ -117,9 +117,26 @@ capacity calculations and troubleshooting.
 - Automatic and manual power lines with maximum and average loads.
 - Flybars, support plates, suspension points and estimated rigging loads.
 - Native-screen/master PNG pixel maps; technical and wiring PDF exports.
-- Cabinet, sending-card and accessory libraries; semicolon-separated CSV and
+- Cabinet, sending-card, receiving-card reference and accessory libraries; semicolon-separated CSV and
   NovaStar `.rcfg`, `.rcfgx`, `.rfcg` configuration import.
-- Manual `.lwd` project saving and a save/discard/cancel prompt on desktop app close.
+- Portable `.lwd` files, automatic session recovery, grouped drag undo and save/discard/cancel before replacing unsaved work.
+
+The project now includes its equipment library, so custom models travel with the
+`.lwd` file. A recovery copy is written automatically after edits and restored on
+the next launch after an interrupted session. **Save** still writes the explicit
+project file. New/Open also offer save, discard and cancel for unsaved work.
+
+Each canvas can contain multiple controller instances. Select the instance in
+**Dati**, add another controller and assign its ports independently. Drawing and
+PDF wiring labels identify each controller, including repeated port numbers.
+**Front View / Rear View** mirrors wiring geometry with readable labels.
+
+**Output** checks data connections, single-phase power circuits, controller and
+receiver limits, missing models and rigging loads. Export repeats these checks
+for the selected screens. Technical/wiring PDFs include the findings and label
+incomplete designs as drafts. Pixelmaps can be exported before wiring is planned.
+See [NovaStar profiles and assumptions](docs/NOVASTAR.md) and the
+[implementation review](docs/REVIEW_2026-11-12.md).
 
 Projects and calculations stay local. Library data is stored on the current
 computer; **Aggiorna dalla rete** explicitly fetches the public library from GitHub.

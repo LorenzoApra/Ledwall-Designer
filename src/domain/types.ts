@@ -1,6 +1,28 @@
 export type Rotation = 0 | 90 | 180 | 270;
 export type BitDepth = 8 | 10 | 12;
+export type ReceivingCardDriver = "pwm" | "common";
+
+export interface ReceivingCardResolution {
+  width: number;
+  height: number;
+}
+
+/** Published limits at 60 Hz; missing modes are deliberately not inferred. */
+export interface ReceivingCardModel {
+  id: string;
+  name: string;
+  aliases: string[];
+  family: "Armor" | "MRV";
+  coexSupported: boolean;
+  coexOptimized10Bit: boolean;
+  hdr: boolean;
+  resolutions: Partial<Record<ReceivingCardDriver, Partial<Record<BitDepth, ReceivingCardResolution>>>>;
+  coex10BitResolutions?: Partial<Record<ReceivingCardDriver, ReceivingCardResolution>>;
+  sourceUrl: string;
+  sourceRevision: string;
+}
 export type ViewMode = "design" | "data" | "power" | "pixelmap" | "weight";
+export type WiringView = "front" | "rear";
 export type CablingPattern = "rows-tl" | "columns-tl" | "rows-tr" | "columns-tr" | "rows-bl" | "columns-bl" | "rows-br" | "columns-br";
 
 export interface CabinetModel {
@@ -22,6 +44,7 @@ export interface CabinetModel {
   modulePixelHeight?: number;
   scan?: string;
   receivingCard?: string;
+  receivingCardDriver?: ReceivingCardDriver;
   specificationReceivingCard?: string;
   ipRating?: string;
   notes?: string;
@@ -41,7 +64,7 @@ export interface ControllerCapabilities {
 export interface ControllerModel {
   id: string;
   manufacturer: "NovaStar";
-  family: "MCTRL" | "VX" | "MX/COEX" | "Taurus";
+  family: "MSD" | "MCTRL" | "VX" | "MX/COEX" | "Taurus";
   name: string;
   ethernetPorts: number;
   totalCapacityPixels: number;
@@ -52,6 +75,18 @@ export interface ControllerModel {
   capabilities: ControllerCapabilities;
   sourceUrl: string;
   notes?: string;
+  specificationRevision?: number;
+  /** Optional documented loading rules, independent of editable model names. */
+  loading?: {
+    protocol: "coex-1g";
+    optimized10BitPixelsPerSecond: number;
+    minRectangleWidthPixels: number;
+    maxReceivingCardsPerPort: number;
+    totalCapacity10Bit?: number;
+    totalCapacityOptimized10Bit?: number;
+    totalCapacity12Bit?: number;
+    referenceFrameRate: number;
+  };
 }
 
 export interface ControllerMode {
@@ -233,6 +268,8 @@ export interface LedwallProject {
   electrical: ElectricalSettings;
   rigging: RiggingSettings;
   updatedAt: string;
+  libraries?: AppLibraries;
+  wiringView?: WiringView;
 }
 
 export interface AppLibraries {
@@ -246,6 +283,7 @@ export interface CapacityResult {
   portCapacityPixels: number;
   totalCapacityPixels: number;
   warnings: string[];
+  valid: boolean;
 }
 
 export interface PortMetrics {
@@ -261,6 +299,8 @@ export interface PortMetrics {
   capacityPixels: number;
   utilizationPercent: number;
   valid: boolean;
+  warnings: string[];
+  errors: string[];
 }
 
 export interface PowerLineMetrics {

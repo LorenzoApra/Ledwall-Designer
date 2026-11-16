@@ -1,6 +1,7 @@
 import { calculateScreenPixelBounds, cabinetPixelCenter, cabinetPixelSize } from "../domain/geometry";
 import type { AppLibraries, LedScreen, LedwallProject } from "../domain/types";
 import type { AppLanguage } from "../i18n";
+import { wiringDisplayProject } from "../domain/wiringView";
 
 export function renderWiringCanvas(
   project: LedwallProject,
@@ -9,6 +10,7 @@ export function renderWiringCanvas(
   mode: "data" | "power",
   language: AppLanguage = "it",
 ): HTMLCanvasElement {
+  project = wiringDisplayProject(project, libraries);
   const bounds = calculateScreenPixelBounds(screen, project.cabinets, libraries.cabinets);
   if (bounds.width <= 0 || bounds.height <= 0) {
     throw new Error("Lo schermo selezionato non contiene cabinet.");
@@ -26,12 +28,11 @@ export function renderWiringCanvas(
 
   const modelById = new Map(libraries.cabinets.map((model) => [model.id, model]));
   const cabinetById = new Map(project.cabinets.map((cabinet) => [cabinet.id, cabinet]));
-  const controller = project.controllers[0];
-  const assignmentByCabinet = new Map<string, { number: number; order: number; color: string }>();
+  const assignmentByCabinet = new Map<string, { controllerNumber?: number; number: number; order: number; color: string }>();
   if (mode === "data") {
-    controller?.portRuns.forEach((run) =>
-      run.cabinetIds.forEach((id, order) => assignmentByCabinet.set(id, { number: run.portNumber, order, color: run.color })),
-    );
+    project.controllers.forEach((controller, index) => controller.portRuns.forEach((run) =>
+      run.cabinetIds.forEach((id, order) => assignmentByCabinet.set(id, { controllerNumber: index + 1, number: run.portNumber, order, color: run.color })),
+    ));
   } else {
     project.powerLines.forEach((line) =>
       line.cabinetIds.forEach((id, order) => assignmentByCabinet.set(id, { number: line.lineNumber, order, color: line.color })),
@@ -68,7 +69,7 @@ export function renderWiringCanvas(
     context.font = `600 ${detailFont}px Arial, sans-serif`;
     const lines = assignment
       ? mode === "data" ? [
-          `C-1 / RV-${assignment.order + 1}`,
+          `C-${assignment.controllerNumber} / RV-${assignment.order + 1}`,
           `A-${cabinet.rotation}deg`,
           `WH-${size.width}x${size.height}`,
         ] : [
@@ -82,8 +83,8 @@ export function renderWiringCanvas(
   }
 
   const connectionRuns = mode === "data"
-    ? (controller?.portRuns ?? []).map((run) => ({ number: run.portNumber, ids: run.cabinetIds, color: "#063cff" }))
-    : project.powerLines.map((line) => ({ number: line.lineNumber, ids: line.cabinetIds, color: "#a83c0b" }));
+    ? project.controllers.flatMap((controller, index) => controller.portRuns.map((run) => ({ label: project.controllers.length > 1 ? `C${index + 1} P-${run.portNumber}` : `P-${run.portNumber}`, ids: run.cabinetIds, color: "#063cff" })))
+    : project.powerLines.map((line) => ({ label: `L-${line.lineNumber}`, ids: line.cabinetIds, color: "#a83c0b" }));
   connectionRuns.forEach((run) => {
     const points = run.ids
       .map((id) => {
@@ -110,14 +111,14 @@ export function renderWiringCanvas(
     context.stroke();
     points.slice(1).forEach((point, index) => drawArrow(context, points[index], point, Math.min(points[index].cellSize, point.cellSize)));
     if (points.length > 1) drawEndpoint(context, points.at(-1)!, "#ff173d", "", points.at(-1)!.cellSize);
-    drawEndpoint(context, points[0], "#32f54f", `${mode === "data" ? "P" : "L"}-${run.number}`, points[0].cellSize);
+    drawEndpoint(context, points[0], "#32f54f", run.label, points[0].cellSize);
   });
 
   context.fillStyle = "#121a22";
   context.font = "700 30px Arial, sans-serif";
-  context.fillText(`${mode === "data" ? controller?.name ?? "Controller" : language === "en" ? "Power distribution" : "Distribuzione elettrica"} - ${screen.name}`, margin, canvas.height - footer + 18);
+  context.fillText(`${mode === "data" ? project.controllers.map((item) => item.name).join(" / ") : language === "en" ? "Power distribution" : "Distribuzione elettrica"} - ${screen.name}`, margin, canvas.height - footer + 18, canvas.width - margin * 2);
   context.font = "13px Arial, sans-serif";
-  context.fillText(`Front View - ${mode === "data" ? language === "en" ? "main data route" : "percorso main dati" : language === "en" ? "power lines" : "linee elettriche"}`, margin, canvas.height - footer + 48);
+  context.fillText(`${project.wiringView === "rear" ? "Rear View" : "Front View"} - ${mode === "data" ? language === "en" ? "main data route" : "percorso main dati" : language === "en" ? "power lines" : "linee elettriche"}`, margin, canvas.height - footer + 48);
   return canvas;
 }
 

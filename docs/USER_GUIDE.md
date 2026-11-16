@@ -11,13 +11,20 @@ name, company, client, location, author, date and revision. Set the master canva
 width and height in pixels. The name and revision are included in exported filenames.
 
 **Salva** saves a `.lwd` project; **Salva con nome** saves to another location.
-**Apri** reopens a saved project. Save regularly: there is no project autosave.
+**Apri** reopens a saved project. Save regularly to update the explicit file. A local recovery snapshot is written after 1.5 seconds without further edits and when leaving the page; it is restored automatically after an interrupted session.
 Closing the desktop app with unsaved changes prompts you to save, discard or
 cancel. Cancelling or failing to save leaves the app open.
 
-The equipment library is local to this installation. A project references library
-model IDs; keep the same custom library available when moving projects between
-computers. A `.lwd` file does not embed the complete custom equipment library.
+New saves embed the complete active equipment library, including custom models
+not yet placed on the canvas. Project definitions take precedence over installed
+models with the same ID. Opening a project does not replace the installation's
+library. Library edits are part of the project and support undo/redo. New projects
+inherit the active catalog; save the `.lwd` to keep it. Older files without an
+embedded library continue to use the installation library.
+
+**Save** updates the existing path. Use **Save as** for a new filename or revision.
+**New/Open** offer save, discard and cancel before replacing unsaved work.
+Explicitly discarding changes when quitting also discards the recovery copy.
 
 ## 2. Check the equipment library
 
@@ -60,10 +67,30 @@ In **Dati**, select/configure the controller and review frame rate, bit depth,
 HDR, 3D, low latency, redundancy and safety margin as applicable. These settings
 can affect available capacity.
 
+Use **Controller nel canvas** to select the active controller. **+ Controller**
+adds an independent instance; **Rimuovi controller** removes it and frees its
+cabinet assignments (undo restores them). Manual assignment transfers cabinets
+from another controller without duplication. Automatic wiring applies the
+selected screen(s) to the active controller and preserves other screens' routes.
+A screen can be wired across several controllers with manual routes.
+
 Use automatic wiring for an initial plan, then review every port and warning.
+If a screen's automatic plan exceeds a controller's total capacity, add another
+instance and divide the assignment. Controller/port numbers in the drawing and
+PDF remain independent.
+
+**Vista cablaggio (disegno e PDF)** selects Front View or Rear View. Rear view
+mirrors positions with readable labels and unchanged cable order. To reposition
+cabinet geometry, use Design or Front View; tracing remains available from rear view.
 For **MCTRL/VX**, port load uses the bounding rectangle of the connected cabinets
 in pixel coordinates. Empty areas inside irregular shapes count as virtual pixels.
-For **COEX/MX**, port load uses the sum of actual cabinet pixels. The panel separates
+For **COEX/MX**, port load uses actual cabinet pixels plus a conservative reserve
+for load areas narrower than 128 pixels. A10s Pro/A8s Pro use the documented
+optimized 10-bit transport; mixed or unknown chains use the ordinary high-bit
+budget. Receiver limits also depend on driver IC; set **Driver IC** from the
+cabinet specification in **Librerie**. Profiles with missing mode/IC information
+show an explicit warning. See [NovaStar documentation](NOVASTAR.md).
+The panel separates
 real and virtual pixels; automatic wiring splits runs when capacity is exceeded.
 
 For a manual route:
@@ -107,6 +134,15 @@ Use **Pixelmap** to choose grid, coordinate, circle, diagonal, color-bar, graysc
 name, resolution and logo overlays. Export a screen at native resolution or the
 complete master canvas.
 
+**Output → Verifiche progetto** lists missing equipment, disconnected active
+cabinets, duplicate assignments, main/backup conflicts, controller/port overloads,
+single-phase circuit overloads and flybar capacity issues. Export repeats checks
+for the selected screens using the full original route loads. Warnings can be
+reviewed before continuing; incomplete technical/wiring PDFs are marked
+**BOZZA/DRAFT** and include the findings. Missing cabinet models, invalid geometry
+and invalid electrical settings must be fixed first. Pixelmap export does not
+require data or power wiring.
+
 Under **Output**:
 
 | Button | Result |
@@ -123,7 +159,7 @@ Project files, PDFs and PNGs include the project revision in their filenames.
 | Action | Shortcut |
 | --- | --- |
 | Save | Cmd/Ctrl + S |
-| Undo / Redo | Cmd/Ctrl + Z / Cmd/Ctrl + Shift + Z |
+| Undo / Redo | Cmd/Ctrl + Z / Cmd/Ctrl + Shift + Z (one step per drag; native text undo inside fields) |
 | Add/remove cabinet from selection | Cmd/Ctrl + click |
 | Select row | Shift + click |
 | Select all cabinets on canvas | Cmd/Ctrl + A (outside text fields) |
@@ -142,8 +178,8 @@ Project files, PDFs and PNGs include the project revision in their filenames.
 - **Network library update fails:** continue with the local library or import a CSV.
 - **Unexpected port overload:** inspect mode settings and, on MCTRL/VX, the bounding
   rectangle's virtual pixels as well as real pixels.
-- **Equipment changes between computers:** install the same library CSV on both machines.
-- **Missing work after restart:** reopen the last `.lwd`; project saving is manual.
+- **Equipment changes between computers:** new `.lwd` files contain the library; older files still need the same custom CSV.
+- **Missing work after restart:** interrupted sessions restore the recovery copy automatically; explicitly saved work is available in the `.lwd`. Check the status bar if local recovery storage is full.
 
 For help, [open an issue](https://github.com/LorenzoApra/Ledwall-Designer/issues) with
 version, OS, processor, steps to reproduce and a minimal sample if available.

@@ -1,16 +1,18 @@
 import {
-  calculateCabinetGroupPixelLoad,
   calculateControllerCapacity,
+  calculatePortLoad,
   usesNovaLctVirtualTail,
 } from "./capacity";
 import { cabinetPixelCount, distanceBetweenCabinets } from "./geometry";
 import { createId } from "./id";
 import { CABLING_PATTERNS, orderCabinetsByPattern } from "./cablingPatterns";
+import { withoutCabinets } from "./cabinetReferences";
 import type {
   AppLibraries,
   CabinetInstance,
   CablingPattern,
   ControllerInstance,
+  ControllerModel,
   LedScreen,
   PortRun,
 } from "./types";
@@ -72,8 +74,17 @@ export function createAutoWiring(
     return { runs: [], warnings: ["Lo schermo non contiene cabinet."], totalDistanceMm: 0 };
   }
 
-  const capacity = calculateControllerCapacity(controllerModel, controller);
+  const cabinetModels = [...new Set(screenCabinets.map((cabinet) => cabinet.modelId))]
+    .flatMap((id) => modelById.get(id) ? [modelById.get(id)!] : []);
+  const capacity = calculateControllerCapacity(controllerModel, controller, cabinetModels);
   warnings.push(...capacity.warnings);
+  for (const cabinet of screenCabinets) {
+    const load = calculatePortLoad([cabinet], modelById, controllerModel, controller);
+    warnings.push(...load.warnings);
+    if (load.errors.length || load.loadingPixels > load.capacityPixels) {
+      return { runs: [], warnings: [...new Set([...warnings, ...load.errors, "Cablaggio non generato: verificare i limiti del cabinet e della receiving card."])], totalDistanceMm: 0 };
+    }
+  }
 
   const totalPixels = screenCabinets.reduce((total, cabinet) => {
     const model = modelById.get(cabinet.modelId);
@@ -90,7 +101,7 @@ export function createAutoWiring(
   const best = evaluateCandidate({
     ordered: orderCabinetsByPattern(screenCabinets, pattern),
     label: CABLING_PATTERNS.find((item) => item.id === pattern)?.label ?? pattern,
-  }, capacity.portCapacityPixels, modelById, includeVirtualTail);
+  }, controllerModel, controller, modelById);
   if (!best) {
     return {
       runs: [],
@@ -106,11 +117,7 @@ export function createAutoWiring(
   }
 
   const totalLoadingPixels = best.groups.reduce(
-    (total, group) => total + calculateCabinetGroupPixelLoad(
-      group,
-      modelById,
-      includeVirtualTail,
-    ).loadingPixels,
+    (total, group) => total + calculatePortLoad(group, modelById, controllerModel, controller).loadingPixels,
     0,
   );
   if (totalLoadingPixels > capacity.totalCapacityPixels) {
@@ -142,19 +149,14 @@ export function createAutoWiring(
     );
   }
   warnings.push(`Percorso scelto: ${best.label}.`);
-  return { runs, warnings, totalDistanceMm: best.distanceMm };
+  return { runs, warnings: [...new Set(warnings)], totalDistanceMm: best.distanceMm };
 }
 
 export function removeCabinetFromPortRuns(
   runs: PortRun[],
   cabinetId: string,
 ): PortRun[] {
-  return runs
-    .map((run) => ({
-      ...run,
-      cabinetIds: run.cabinetIds.filter((id) => id !== cabinetId),
-    }))
-    .filter((run) => run.cabinetIds.length > 0);
+  return withoutCabinets(runs, new Set([cabinetId]));
 }
 
 /** Replace only the chosen screens, reserving other main and backup ports. */
@@ -166,8 +168,7 @@ export function mergeAutomaticPortRuns(
   redundancy: boolean,
   backupControllerLabel: string,
 ): { runs: PortRun[]; error?: string } {
-  const retained = existing.map((run) => ({ ...run, cabinetIds: run.cabinetIds.filter((id) => !targetCabinetIds.has(id)) }))
-    .filter((run) => run.cabinetIds.length > 0);
+  const retained = withoutCabinets(existing, targetCabinetIds);
   const reserved = new Set(retained.flatMap((run) =>
     redundancy && run.backupPortNumber !== undefined ? [run.portNumber, run.backupPortNumber] : [run.portNumber],
   ));
@@ -240,24 +241,18 @@ export function undoLastCabinetFromPortRun(
 
 function evaluateCandidate(
   candidate: Candidate,
-  capacityPixels: number,
+  sender: ControllerModel,
+  controller: ControllerInstance,
   modelById: Map<string, AppLibraries["cabinets"][number]>,
-  includeVirtualTail: boolean,
 ): { groups: CabinetInstance[][]; distanceMm: number; label: string } | null {
   const groups: CabinetInstance[][] = [];
   let current: CabinetInstance[] = [];
 
   for (const cabinet of candidate.ordered) {
-    const model = modelById.get(cabinet.modelId);
-    if (!model) continue;
-    const pixels = cabinetPixelCount(model);
-    if (pixels > capacityPixels) return null;
-    const nextLoad = calculateCabinetGroupPixelLoad(
-      [...current, cabinet],
-      modelById,
-      includeVirtualTail,
-    ).loadingPixels;
-    if (current.length > 0 && nextLoad > capacityPixels) {
+    const single = calculatePortLoad([cabinet], modelById, sender, controller);
+    if (single.errors.length || single.loadingPixels > single.capacityPixels) return null;
+    const nextLoad = calculatePortLoad([...current, cabinet], modelById, sender, controller);
+    if (current.length > 0 && (nextLoad.errors.length || nextLoad.loadingPixels > nextLoad.capacityPixels)) {
       groups.push(current);
       current = [];
     }
