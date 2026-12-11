@@ -7,6 +7,8 @@ import { cabinetPixelCount, distanceBetweenCabinets } from "./geometry";
 import { createId } from "./id";
 import { CABLING_PATTERNS, orderCabinetsByPattern } from "./cablingPatterns";
 import { withoutCabinets } from "./cabinetReferences";
+import { portColor } from "./wiringColors";
+export { portColor } from "./wiringColors";
 import type {
   AppLibraries,
   CabinetInstance,
@@ -16,25 +18,6 @@ import type {
   LedScreen,
   PortRun,
 } from "./types";
-
-const PORT_COLORS = [
-  "#39d6d2",
-  "#da7ce8",
-  "#71d16d",
-  "#788ee8",
-  "#efe731",
-  "#ff8b5e",
-  "#67aef7",
-  "#e85a83",
-  "#9bd76e",
-  "#ba8df4",
-  "#f4b95f",
-  "#52c7a5",
-  "#ea7575",
-  "#7ab4d8",
-  "#d4d868",
-  "#ad7ed7",
-];
 
 export interface AutoWiringResult {
   runs: PortRun[];
@@ -138,7 +121,7 @@ export function createAutoWiring(
     id: createId("port-run"),
     portNumber: index + 1,
     cabinetIds: group.map((cabinet) => cabinet.id),
-    color: PORT_COLORS[index % PORT_COLORS.length],
+    color: portColor(index),
   }));
 
   if (controller.mode.redundancy) {
@@ -289,8 +272,4 @@ export function assignAutomaticBackupPorts(
 
 function formatNumber(value: number): string {
   return new Intl.NumberFormat("it-IT").format(value);
-}
-
-export function portColor(index: number): string {
-  return PORT_COLORS[index % PORT_COLORS.length];
 }

@@ -11,6 +11,7 @@ import { calculateFlybarMetrics } from "../domain/flybars";
 import { calculateEstimatedProjectWeightKg, calculateSuspensionMetrics } from "../domain/weight";
 import { assignAutomaticBackupPorts } from "../domain/wiring";
 import { supportedControllerMode } from "../domain/receivingCards";
+import { wiringColors } from "../domain/wiringColors";
 import type {
   AppLibraries,
   BitDepth,
@@ -64,7 +65,7 @@ interface InspectorProps {
   onDeleteCabinet: () => void;
   onDuplicateCabinet: () => void;
   onShowBulk: () => void;
-  onAutoWire: (allScreens: boolean) => void;
+  onAutoWire: (allScreens: boolean, allControllers?: boolean) => void;
   onAutoPower: (allScreens: boolean) => void;
   onArrangeScreens: () => void;
   onAssignSelectedCabinetToPowerLine: (lineNumber?: number) => void;
@@ -319,6 +320,7 @@ function DesignPanel(props: InspectorProps) {
 
 function DataPanel(props: InspectorProps) {
   const { project, libraries, onProjectChange } = props;
+  const colors = wiringColors(project, "data");
   const controller = project.controllers.find((item) => item.id === props.selectedControllerId) ?? project.controllers[0];
   const model = libraries.controllers.find((item) => item.id === controller?.modelId);
   const capacity = model && controller ? calculateControllerCapacity(model, controller, controllerCabinetModels(project, libraries, controller)) : undefined;
@@ -395,7 +397,7 @@ function DataPanel(props: InspectorProps) {
           </select>
         </Field>
         <div className="button-row">
-          <button className="button secondary grow" onClick={props.onAddController}>+ Controller</button>
+          <button className="button primary grow" onClick={props.onAddController}>+ Sending card</button>
           <button className="button danger" disabled={project.controllers.length <= 1} onClick={props.onRemoveController}>{readLanguage() === "en" ? "Remove controller" : "Rimuovi controller"}</button>
         </div>
         <Field label="Modello">
@@ -506,8 +508,8 @@ function DataPanel(props: InspectorProps) {
           {portMetrics.length === 0 && <p className="empty-copy">Nessuna porta assegnata.</p>}
           {portMetrics.map((metric) => (
             <div className={`run-card ${metric.valid ? "" : "invalid"} ${metric.run.portNumber === props.manualTracePort ? "active-trace" : ""}`} key={metric.run.id} title={[...metric.errors, ...metric.warnings].map((text) => translateText(text, readLanguage())).join("\n")}>
-              <div className="run-card-title"><i style={{ background: metric.run.color }} /><strong>P-{metric.run.portNumber}</strong><span>{metric.run.cabinetIds.length} cab.</span></div>
-              <div className="progress"><span style={{ width: `${Math.min(100, metric.utilizationPercent)}%`, background: metric.run.color }} /></div>
+              <div className="run-card-title"><i style={{ background: colors.get(metric.run.id) }} /><strong>P-{metric.run.portNumber}</strong><span>{metric.run.cabinetIds.length} cab.</span></div>
+              <div className="progress"><span style={{ width: `${Math.min(100, metric.utilizationPercent)}%`, background: colors.get(metric.run.id) }} /></div>
               <small>
                 {metric.virtualTailApplied ? "Carico NovaLCT" : "Carico"}: {formatInt(metric.loadingPixels)} / {formatInt(metric.capacityPixels)} px · {metric.utilizationPercent.toFixed(1)}%
               </small>
@@ -560,6 +562,7 @@ function DataPanel(props: InspectorProps) {
 
 function AutomaticCablingControls(props: InspectorProps & { mode: "data" | "power" }) {
   const [allScreens, setAllScreens] = useState(false);
+  const [allControllers, setAllControllers] = useState(false);
   const screen = props.project.screens.find((item) => item.id === props.selectedScreenId) ?? props.project.screens[0];
   const key = props.mode === "data" ? "dataPattern" : "powerPattern";
   return (
@@ -588,8 +591,16 @@ function AutomaticCablingControls(props: InspectorProps & { mode: "data" | "powe
         </select>
       </Field>
       {allScreens && <p className="empty-copy">Ogni schermo usa il proprio pattern. Le linee non collegano schermi diversi.</p>}
+      {props.mode === "data" && props.project.controllers.length > 1 && (
+        <Field label="Sending card per il cablaggio" hint="Distribuisce tratti consecutivi dello stesso schermo in base alla capacità e alle porte libere. Gli altri schermi mantengono il proprio cablaggio.">
+          <select value={allControllers ? "all" : "selected"} onChange={(event) => setAllControllers(event.target.value === "all")}>
+            <option value="selected">Solo controller selezionato</option>
+            <option value="all">Tutte le sending card del canvas</option>
+          </select>
+        </Field>
+      )}
       <button className="button primary full" disabled={!screen} onClick={() =>
-        props.mode === "data" ? props.onAutoWire(allScreens) : props.onAutoPower(allScreens)
+        props.mode === "data" ? props.onAutoWire(allScreens, allControllers && props.project.controllers.length > 1) : props.onAutoPower(allScreens)
       }>{props.mode === "data" ? "Calcola cablaggio automatico" : "Distribuisci linee automaticamente"}</button>
     </div>
   );
@@ -597,6 +608,7 @@ function AutomaticCablingControls(props: InspectorProps & { mode: "data" | "powe
 
 function PowerPanel(props: InspectorProps) {
   const { project, onProjectChange, libraries } = props;
+  const colors = wiringColors(project, "power");
   const metrics = calculatePowerLineMetrics(project, libraries);
   const selectedCabinet = project.cabinets.find(
     (cabinet) => cabinet.id === props.selectedCabinetId,
@@ -720,7 +732,7 @@ function PowerPanel(props: InspectorProps) {
         <div className="run-list">
           {metrics.map((metric) => (
             <div className={`run-card ${metric.valid ? "" : "invalid"} ${metric.line.lineNumber === props.manualPowerLine ? "active-trace" : ""}`} key={metric.line.id}>
-              <div className="run-card-title"><i style={{ background: metric.line.color }} /><strong>Linea {metric.line.lineNumber}</strong><span>{metric.line.cabinetIds.length} cab.</span></div>
+              <div className="run-card-title"><i style={{ background: colors.get(metric.line.id) }} /><strong>Linea {metric.line.lineNumber}</strong><span>{metric.line.cabinetIds.length} cab.</span></div>
               <small>{formatPower(metric.maxW)} max · {formatPower(metric.averageW)} medi</small>
               <button className="mini-button full" onClick={() => props.onActivateManualPowerTrace(metric.line.lineNumber)}>
                 Modifica percorso
@@ -1006,6 +1018,10 @@ function OutputPanel(props: InspectorProps) {
       <Section title="Documentazione PDF">
         <button className="button primary full" disabled={props.busy || !props.exportScreenIds.length} onClick={() => props.onBatchExport("technicalPdf")}>PDF tecnico + distinta</button>
         <button className="button secondary full" disabled={props.busy || !props.exportScreenIds.length} onClick={() => props.onBatchExport("wiringPdf")}>PDF cablaggi A3</button>
+      </Section>
+      <Section title="Circuiti elettrici">
+        <button className="button secondary full" disabled={props.busy || !props.exportScreenIds.length} onClick={() => props.onBatchExport("powerCsv")}>CSV circuiti elettrici</button>
+        <p className="empty-copy">Una riga per circuito, con la potenza massima in watt (W).</p>
       </Section>
       <PixelmapExportButtons {...props} />
     </>

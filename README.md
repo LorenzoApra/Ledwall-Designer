@@ -129,6 +129,9 @@ project file. New/Open also offer save, discard and cancel for unsaved work.
 Each canvas can contain multiple controller instances. Select the instance in
 **Dati**, add another controller and assign its ports independently. Drawing and
 PDF wiring labels identify each controller, including repeated port numbers.
+Choose **Sending card per il cablaggio → Tutte le sending card del canvas** to
+automatically distribute a single screen across those devices, respecting free
+ports and capacity while preserving other screens' wiring.
 **Front View / Rear View** mirrors wiring geometry with readable labels.
 
 **Output** checks data connections, single-phase power circuits, controller and

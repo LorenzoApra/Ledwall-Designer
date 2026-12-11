@@ -2,6 +2,7 @@ import { calculateScreenPixelBounds, cabinetPixelCenter, cabinetPixelSize } from
 import type { AppLibraries, LedScreen, LedwallProject } from "../domain/types";
 import type { AppLanguage } from "../i18n";
 import { wiringDisplayProject } from "../domain/wiringView";
+import { wiringColors, wiringTextColor } from "../domain/wiringColors";
 
 export function renderWiringCanvas(
   project: LedwallProject,
@@ -9,6 +10,7 @@ export function renderWiringCanvas(
   screen: LedScreen,
   mode: "data" | "power",
   language: AppLanguage = "it",
+  routeColors: Map<string, string> = wiringColors(project, mode),
 ): HTMLCanvasElement {
   project = wiringDisplayProject(project, libraries);
   const bounds = calculateScreenPixelBounds(screen, project.cabinets, libraries.cabinets);
@@ -31,11 +33,11 @@ export function renderWiringCanvas(
   const assignmentByCabinet = new Map<string, { controllerNumber?: number; number: number; order: number; color: string }>();
   if (mode === "data") {
     project.controllers.forEach((controller, index) => controller.portRuns.forEach((run) =>
-      run.cabinetIds.forEach((id, order) => assignmentByCabinet.set(id, { controllerNumber: index + 1, number: run.portNumber, order, color: run.color })),
+      run.cabinetIds.forEach((id, order) => assignmentByCabinet.set(id, { controllerNumber: index + 1, number: run.portNumber, order, color: routeColors.get(run.id)! })),
     ));
   } else {
     project.powerLines.forEach((line) =>
-      line.cabinetIds.forEach((id, order) => assignmentByCabinet.set(id, { number: line.lineNumber, order, color: line.color })),
+      line.cabinetIds.forEach((id, order) => assignmentByCabinet.set(id, { number: line.lineNumber, order, color: routeColors.get(line.id)! })),
     );
   }
 
@@ -49,13 +51,11 @@ export function renderWiringCanvas(
     const x = toX(cabinet.pixelX);
     const y = toY(cabinet.pixelY);
     context.fillStyle = assignment?.color ?? "#eceff3";
-    context.globalAlpha = 0.72;
     context.fillRect(x, y, size.width * scale, size.height * scale);
-    context.globalAlpha = 1;
     context.strokeStyle = "#1c2530";
     context.lineWidth = 1;
     context.strokeRect(x, y, size.width * scale, size.height * scale);
-    context.fillStyle = "#13202b";
+    context.fillStyle = wiringTextColor(assignment?.color ?? "#eceff3");
     context.textBaseline = "top";
     const cellWidth = size.width * scale;
     const cellHeight = size.height * scale;
@@ -63,7 +63,8 @@ export function renderWiringCanvas(
     const primaryFont = Math.min(cellWidth * 0.23, cellHeight * 0.20);
     if (assignment) {
       context.font = `900 ${primaryFont}px Arial, sans-serif`;
-      context.fillText(`${mode === "data" ? "P" : "L"}-${assignment.number}`, x + padding, y + padding, cellWidth - padding * 2);
+      const prefix = mode === "data" && project.controllers.length > 1 ? `C${assignment.controllerNumber} ` : "";
+      context.fillText(`${prefix}${mode === "data" ? "P" : "L"}-${assignment.number}`, x + padding, y + padding, cellWidth - padding * 2);
     }
     const detailFont = Math.min(cellWidth * 0.07, cellHeight * 0.055);
     context.font = `600 ${detailFont}px Arial, sans-serif`;

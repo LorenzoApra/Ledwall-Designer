@@ -58,9 +58,6 @@ export function validateReceivingCard(
   const driver = cabinet.receivingCardDriver ?? (card.resolutions.common ? "common" : "pwm");
   const resolution = (coex && bitDepth === 10 ? card.coex10BitResolutions?.[driver] : undefined)
     ?? card.resolutions[driver]?.[bitDepth];
-  if (!cabinet.receivingCardDriver) {
-    warnings.push(`${label}: IC non specificato; riferimento ${driver === "pwm" ? "PWM (da confermare)" : "common, conservativo"}.`);
-  }
   if (!resolution) {
     warnings.push(`${label}: limiti receiving a ${bitDepth} bit con IC ${driver} non documentati nel profilo.`);
   } else if (cabinet.pixelWidth > resolution.width || cabinet.pixelHeight > resolution.height) {

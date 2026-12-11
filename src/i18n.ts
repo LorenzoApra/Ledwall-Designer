@@ -23,6 +23,22 @@ export function numberLocale(): string {
 }
 
 const english: Record<string, string> = {
+  "Circuiti elettrici": "Power circuits",
+  "CSV circuiti elettrici": "Power circuits CSV",
+  "Una riga per circuito, con la potenza massima in watt (W).": "One row per circuit, with maximum power in watts (W).",
+  "Nessun circuito elettrico assegnato agli schermi selezionati.": "No power circuits are assigned to the selected screens.",
+  "Impossibile esportare i circuiti elettrici: dati di potenza mancanti o non validi.": "Cannot export power circuits: missing or invalid power data.",
+  "+ Sending card": "+ Sending card",
+  "Sending card per il cablaggio": "Sending cards for wiring",
+  "Solo controller selezionato": "Selected controller only",
+  "Tutte le sending card del canvas": "All sending cards on this canvas",
+  "Distribuisce tratti consecutivi dello stesso schermo in base alla capacità e alle porte libere. Gli altri schermi mantengono il proprio cablaggio.":
+    "Distribute consecutive sections of the same screen according to capacity and free ports. Other screens keep their wiring.",
+  "Gli schermi selezionati non contengono cabinet attivi.": "The selected screens contain no active cabinets.",
+  "Cablaggio non generato: porte, capacità, dimensioni o compatibilità delle sending card del canvas insufficienti. Il cablaggio esistente è stato mantenuto.":
+    "Wiring could not be generated: insufficient ports, capacity, output dimensions or compatibility on the canvas sending cards. Existing wiring has been preserved.",
+  "Porte insufficienti per un backup interno completo; prevedere una sending card di riserva.":
+    "Insufficient ports for complete internal backup; provide a spare sending card.",
   "Risoluzione cabinet non valida.": "Invalid cabinet resolution.",
   "Modello controller non trovato.": "Controller model not found.",
   "Modello cabinet non trovato: carico porta incompleto.": "Cabinet model not found: port load is incomplete.",

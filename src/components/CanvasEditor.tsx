@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { wiringDisplayProject } from "../domain/wiringView";
+import { wiringColors, wiringTextColor } from "../domain/wiringColors";
 import {
   cabinetPixelCenter,
   cabinetPixelSize,
@@ -146,15 +147,17 @@ export function CanvasEditor({
   }, [activeTraceIds, cabinetById, modelById, project.screens, isolatedScreen]);
   const runByCabinet = useMemo(() => {
     const map = new Map<string, { controllerNumber: number; port: number; order: number; color: string }>();
+    const colors = wiringColors(project, "data");
     project.controllers.forEach((item, index) => item.portRuns.forEach((run) =>
-      run.cabinetIds.forEach((id, order) => map.set(id, { controllerNumber: index + 1, port: run.portNumber, order, color: run.color })),
+      run.cabinetIds.forEach((id, order) => map.set(id, { controllerNumber: index + 1, port: run.portNumber, order, color: colors.get(run.id)! })),
     ));
     return map;
   }, [project.controllers]);
   const powerByCabinet = useMemo(() => {
     const map = new Map<string, { line: number; order: number; color: string }>();
+    const colors = wiringColors(project, "power");
     project.powerLines.forEach((line) =>
-      line.cabinetIds.forEach((id, order) => map.set(id, { line: line.lineNumber, order, color: line.color })),
+      line.cabinetIds.forEach((id, order) => map.set(id, { line: line.lineNumber, order, color: colors.get(line.id)! })),
     );
     return map;
   }, [project.powerLines]);
@@ -455,12 +458,12 @@ export function CanvasEditor({
                       width={size.width}
                       height={size.height}
                       fill={fill}
-                      fillOpacity={viewMode === "pixelmap" ? 1 : 0.82}
+                      fillOpacity={viewMode === "pixelmap" || viewMode === "data" || viewMode === "power" ? 1 : 0.82}
                       stroke={selectedCabinetIdSet.has(cabinet.id) ? "#ff9d20" : cabinet.excludeFromPixelmap && viewMode === "pixelmap" ? "#ff4f6d" : viewMode === "pixelmap" ? "#fff" : "#1d2a35"}
                       strokeWidth={selectedCabinetIdSet.has(cabinet.id) ? 5 : 2}
                       strokeDasharray={cabinet.excludeFromPixelmap ? "10 6" : undefined}
                     />
-                    <text x="5" y="17" fontSize="13" fontWeight="700" fill={viewMode === "pixelmap" ? "#fff" : "#10212d"} pointerEvents="none">
+                    <text x="5" y="17" fontSize="13" fontWeight="700" fill={viewMode === "pixelmap" ? "#fff" : viewMode === "data" || viewMode === "power" ? wiringTextColor(fill) : "#10212d"} pointerEvents="none">
                       {lines.map((line, index) => (
                         <tspan key={line} x="5" dy={index === 0 ? 0 : 15}>
                           {line}
@@ -492,7 +495,7 @@ export function CanvasEditor({
                     cabinetById={cabinetById}
                     modelById={modelById}
                     screenId={screen.id}
-                    color={line.lineNumber === manualPowerLine ? "#ff861c" : line.color}
+                    color={line.lineNumber === manualPowerLine ? "#ff861c" : "#a83c0b"}
                     marker={line.lineNumber === manualPowerLine ? "url(#arrow-power-active)" : "url(#arrow-power)"}
                     startLabel={`L${line.lineNumber}`}
                   />

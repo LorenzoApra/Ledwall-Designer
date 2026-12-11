@@ -174,12 +174,13 @@ describe("receiving-card specifications", () => {
     expect(validateReceivingCard(cabinet, sender, controller).errors).toHaveLength(1);
   });
 
-  it("reports unknown ICs and high frame rates without inventing receiver specifications", () => {
+  it("uses conservative IC defaults silently and still reports high frame rates", () => {
     const { cabinet, sender, controller } = fixture("novastar-mx30", "A8s-N");
     delete cabinet.receivingCardDriver;
     controller.mode.frameRate = 120;
     const result = validateReceivingCard(cabinet, sender, controller);
-    expect(result.warnings.join(" ")).toContain("common, conservativo");
+    expect(result).toEqual(validateReceivingCard({ ...cabinet, receivingCardDriver: "common" }, sender, controller));
+    expect(result.warnings.join(" ")).not.toContain("IC non specificato");
     expect(result.warnings.join(" ")).toContain("60 Hz");
   });
 

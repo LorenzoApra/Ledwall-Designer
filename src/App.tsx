@@ -9,6 +9,7 @@ import { calculateControllerCapacity, calculatePortMetrics, controllerCabinetMod
 import { formatInt } from "./domain/format";
 import { withoutCabinets } from "./domain/cabinetReferences";
 import { addController as addCanvasController, assignControllerPort } from "./domain/controllers";
+import { createDistributedAutoWiring } from "./domain/distributedWiring";
 import { projectLibraries } from "./domain/projectLibraries";
 import { readRecovery, useProjectRecovery } from "./state/useProjectRecovery";
 import { validateProject, type ProjectIssue } from "./domain/projectValidation";
@@ -45,7 +46,7 @@ import {
 } from "./platform/files";
 import { useHistoryProject } from "./state/useHistoryProject";
 import { useLibraries } from "./state/useLibraries";
-import { observeTranslations, readLanguage, saveLanguage, type AppLanguage } from "./i18n";
+import { observeTranslations, readLanguage, saveLanguage, translateText, type AppLanguage } from "./i18n";
 import { addProjectCanvas, canvasProject, moveScreenToCanvas, projectCanvases, removeProjectCanvas, updateCanvasProject } from "./domain/canvases";
 
 const PANELS: { id: InspectorPanel; label: string; icon: string }[] = [
@@ -653,7 +654,18 @@ export default function App() {
     selectCabinet(id);
   }
 
-  function autoWire(allScreens = false): void {
+  function autoWire(allScreens = false, allControllers = false): void {
+    if (allControllers) {
+      const screenIds = (allScreens ? project.screens : selectedScreen ? [selectedScreen] : []).map((screen) => screen.id);
+      const result = createDistributedAutoWiring(project, libraries, screenIds);
+      if (result.error) { setStatus(result.error); return; }
+      history.commit(() => result.project);
+      setManualTracePort(undefined);
+      setStatus(language === "en"
+        ? `Wiring distributed across ${result.controllerCount} sending cards and ${result.portCount} ports. ${result.warnings.map((warning) => translateText(warning, language)).join(" ")}`.trim()
+        : `Cablaggio distribuito su ${result.controllerCount} sending card e ${result.portCount} porte. ${result.warnings.join(" ")}`.trim());
+      return;
+    }
     const controller = activeController;
     const controllerModel = libraries.controllers.find((model) => model.id === controller?.modelId);
     if (!controller || !controllerModel) return;
@@ -1045,7 +1057,7 @@ export default function App() {
 
   async function exportBatch(kind: BatchExportKind, reviewed = false): Promise<void> {
     const technical = kind === "technicalPdf" || kind === "wiringPdf";
-    const issues = validateProject(fullProject, libraries, { screenIds: exportScreenIds,
+    const issues = kind === "powerCsv" ? [] : validateProject(fullProject, libraries, { screenIds: exportScreenIds,
       wiring: technical, power: technical, rigging: kind === "technicalPdf", requireCanvasFit: kind === "masterPng", language });
     if (!reviewed && issues.length) { setExportReview({ kind, issues }); return; }
     try {
@@ -1054,7 +1066,8 @@ export default function App() {
       const result = await prepareBatchExport(fullProject, libraries, exportScreenIds, kind, language,
         (completed, total) => setStatus(`${language === "en" ? "Preparing export" : "Preparazione export"}: ${completed}/${total}`));
       const path = await saveBinary(result.bytes, result.name, language === "en" ? "Export selected screens" : "Esporta schermi selezionati", [result.extension], result.mimeType);
-      if (path) setStatus(`${language === "en" ? "Exported screens" : "Schermi esportati"}: ${result.screenCount} — ${path.split("/").at(-1)}${result.skippedScreens ? ` (${result.skippedScreens} ${language === "en" ? "without active pixels, skipped" : "senza pixel attivi, esclusi"})` : ""}`);
+      if (path && kind === "powerCsv") setStatus(`${language === "en" ? "Power circuits CSV exported" : "CSV circuiti elettrici esportato"}: ${path.split("/").at(-1)}`);
+      else if (path) setStatus(`${language === "en" ? "Exported screens" : "Schermi esportati"}: ${result.screenCount} — ${path.split("/").at(-1)}${result.skippedScreens ? ` (${result.skippedScreens} ${language === "en" ? "without active pixels, skipped" : "senza pixel attivi, esclusi"})` : ""}`);
       else setStatus(language === "en" ? "Export cancelled." : "Export annullato.");
     } catch (error) {
       setStatus(errorMessage(error));

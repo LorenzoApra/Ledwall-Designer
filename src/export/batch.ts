@@ -4,8 +4,9 @@ import type { AppLanguage } from "../i18n";
 import { canvasToPngBytes, versionedFilename } from "../platform/files";
 import { renderMasterPixelmap, renderScreenPixelmap } from "./pixelmap";
 import { exportScreenList, selectedCanvasProjects, uniqueExportFilename } from "./selection";
+import { createPowerCircuitsCsv } from "./powerCsv";
 
-export type BatchExportKind = "screenPng" | "masterPng" | "pixelmapPdf" | "pixelmapBundle" | "technicalPdf" | "wiringPdf";
+export type BatchExportKind = "screenPng" | "masterPng" | "pixelmapPdf" | "pixelmapBundle" | "technicalPdf" | "wiringPdf" | "powerCsv";
 
 export async function prepareBatchExport(
   project: LedwallProject, libraries: AppLibraries, screenIds: string[], kind: BatchExportKind,
@@ -15,6 +16,11 @@ export async function prepareBatchExport(
   const requested = new Set(screenIds);
   const selected = available.filter((screen) => requested.has(screen.id) && screen.cabinetCount > 0);
   if (!selected.length) throw new Error("Seleziona almeno uno schermo con cabinet.");
+  if (kind === "powerCsv") {
+    return { bytes: new TextEncoder().encode(createPowerCircuitsCsv(project, libraries, selected.map((screen) => screen.id))),
+      name: versionedFilename(project, language === "en" ? "Power circuits" : "Circuiti elettrici", "csv"),
+      mimeType: "text/csv;charset=utf-8", extension: "csv", screenCount: selected.length, skippedScreens: 0 };
+  }
   const pixelmapKind = !["technicalPdf", "wiringPdf"].includes(kind);
   const eligible = pixelmapKind ? selected.filter((screen) => screen.activePixels > 0) : selected;
   if (!eligible.length) throw new Error("Gli schermi selezionati non hanno cabinet attivi nella pixelmap.");

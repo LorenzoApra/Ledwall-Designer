@@ -22,7 +22,7 @@ No API token, analytics service or external font is embedded in the site.
 
 1. Commit the reviewed source, documentation, license, `site/`, `scripts/` and
    `.github/workflows/` to the public repository. Do not commit generated V1.0
-   binaries: `artifacts/v*/` is ignored. Historical tracked binaries are unchanged.
+   binaries: `artifacts/` is ignored and contains only local build outputs.
 2. Push to `main`. This does not publish a website or run a tagged release.
 3. Open **Actions → Build desktop release → Run workflow**, select `main`, and run.
 4. Download the three workflow artifacts from the completed run. Manual runs on

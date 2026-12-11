@@ -67,16 +67,23 @@ In **Dati**, select/configure the controller and review frame rate, bit depth,
 HDR, 3D, low latency, redundancy and safety margin as applicable. These settings
 can affect available capacity.
 
-Use **Controller nel canvas** to select the active controller. **+ Controller**
+Use **Controller nel canvas** to select the active controller. **+ Sending card**
 adds an independent instance; **Rimuovi controller** removes it and frees its
 cabinet assignments (undo restores them). Manual assignment transfers cabinets
 from another controller without duplication. Automatic wiring applies the
-selected screen(s) to the active controller and preserves other screens' routes.
-A screen can be wired across several controllers with manual routes.
+selected screen(s) to the active controller by default and preserves other screens' routes.
+To share one screen between two or more devices, add the sending cards, set
+**Sending card per il cablaggio → Tutte le sending card del canvas**, and click
+**Calcola cablaggio automatico**. Consecutive sections of each screen's pattern
+are distributed according to device capacity and free ports, including loads
+and backup ports reserved for other screens. Routes never join different screens.
+If the whole selection cannot fit, existing wiring stays intact. The calculation
+can be undone in one step. Manual routes can refine the result.
 
 Use automatic wiring for an initial plan, then review every port and warning.
 If a screen's automatic plan exceeds a controller's total capacity, add another
-instance and divide the assignment. Controller/port numbers in the drawing and
+instance and use the distribution option. Review backup warnings: devices carrying
+primary data are not automatically treated as spare controllers. Controller/port numbers in the drawing and
 PDF remain independent.
 
 **Vista cablaggio (disegno e PDF)** selects Front View or Rear View. Rear view
@@ -88,8 +95,9 @@ For **COEX/MX**, port load uses actual cabinet pixels plus a conservative reserv
 for load areas narrower than 128 pixels. A10s Pro/A8s Pro use the documented
 optimized 10-bit transport; mixed or unknown chains use the ordinary high-bit
 budget. Receiver limits also depend on driver IC; set **Driver IC** from the
-cabinet specification in **Librerie**. Profiles with missing mode/IC information
-show an explicit warning. See [NovaStar documentation](NOVASTAR.md).
+cabinet specification in **Librerie**. An unspecified driver uses the conservative
+default silently; undocumented mode limits still produce a warning.
+See [NovaStar documentation](NOVASTAR.md).
 The panel separates
 real and virtual pixels; automatic wiring splits runs when capacity is exceeded.
 
@@ -149,10 +157,15 @@ Under **Output**:
 | --- | --- |
 | PDF tecnico + distinta | Technical report and bill of materials, with rigging drawings |
 | PDF cablaggi A3 | Separate data and power wiring pages, including backup-port details |
+| CSV circuiti elettrici | One row per circuit: `Nome Circuito` and `Wattaggio massimo`, in W |
 | Schermo selezionato | Native-resolution PNG for the selected screen |
 | Canvas master | PNG at the project's master canvas dimensions |
 
 Project files, PDFs and PNGs include the project revision in their filenames.
+The circuit CSV uses the same screen selection and includes each circuit's full
+maximum load, including cabinets on other screens connected to that circuit.
+Circuits from different canvases include the canvas name. The file uses UTF-8,
+semicolon separators and decimal commas for Italian Excel.
 
 ## Keyboard and mouse reference
 

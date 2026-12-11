@@ -13,6 +13,7 @@ import { canvasProject, projectCanvases } from "../domain/canvases";
 import { selectedCanvasProjects } from "./selection";
 import { renderScreenPixelmap } from "./pixelmap";
 import { validateProject } from "../domain/projectValidation";
+import { wiringColors } from "../domain/wiringColors";
 
 export function createTechnicalPdf(
   project: LedwallProject,
@@ -246,7 +247,7 @@ function appendWiringReport(pdf: jsPDF, project: LedwallProject, libraries: AppL
         pdf.text("Nessun cabinet nello schermo.", 18, 40);
         return;
       }
-      const canvas = renderWiringCanvas(project, libraries, screen, mode, language);
+      const canvas = renderWiringCanvas(project, libraries, screen, mode, language, wiringColors(context, mode));
       const legend = wiringLegend(context, libraries, screen.id, mode, language);
       const issues = validateProject(context, libraries, { screenIds: [screen.id], wiring: mode === "data", power: mode === "power", rigging: false, language });
       if (issues.some((issue) => issue.severity === "error")) legend.heading = `${language === "en" ? "DRAFT" : "BOZZA"} - ${legend.heading}`;
@@ -378,7 +379,7 @@ function wiringLegend(
     return {
       heading: language === "en" ? `Power lines - ${project.electrical.voltageV} V single-phase` : `Linee elettriche - ${project.electrical.voltageV} V monofase`,
       rows: calculatePowerLineMetrics(project, libraries).filter((metric) => metric.line.cabinetIds.some((id) => screenIds.has(id))).map((metric) =>
-        `L-${metric.line.lineNumber}: ${formatDecimal(metric.maxW / 1000)} kW max - ${formatDecimal(metric.maxA)} A - ${formatDecimal(metric.utilizationPercent)}% - ${metric.valid ? "OK" : language === "en" ? "OVER LIMIT" : "OLTRE LIMITE"}`,
+        `L-${metric.line.lineNumber}: ${formatDecimal(metric.maxW / 1000)} kW max - ${formatDecimal(metric.maxA)} A - ${metric.valid ? "OK" : language === "en" ? "OVER LIMIT" : "OLTRE LIMITE"}`,
       ),
     };
   }
@@ -387,8 +388,12 @@ function wiringLegend(
     return controller.portRuns.filter((run) => run.cabinetIds.some((id) => screenIds.has(id))).map((run) => {
       const metric = metrics.find((item) => item.run.id === run.id);
       const load = metric ? ` | ${language === "en" ? "load" : "carico"} ${formatInt(metric.loadingPixels)} / ${formatInt(metric.capacityPixels)} px (${formatDecimal(metric.utilizationPercent)}%)` : "";
-      return `C-${controllerIndex + 1} ${controller.name} | Main P-${run.portNumber} -> ${language === "en" ? "internal backup" : "backup interno"} P-${run.backupPortNumber ?? "N/A"} | ` +
-        `${run.backupControllerName ?? (language === "en" ? "backup controller not specified" : "backup controller non definito")}${load}`;
+      const backup = run.backupPortNumber !== undefined
+        ? ` -> ${language === "en" ? "internal backup" : "backup interno"} P-${run.backupPortNumber}`
+        : run.backupControllerName?.trim()
+          ? ` -> ${run.backupControllerName}`
+          : controller.mode.redundancy ? ` | ${language === "en" ? "backup not specified" : "backup non definito"}` : "";
+      return `C-${controllerIndex + 1} ${controller.name} | Main P-${run.portNumber}${backup}${load}`;
     });
   });
   return { heading: language === "en" ? "Controllers, main routes and backups" : "Controller, percorsi main e backup", rows };

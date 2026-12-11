@@ -61,7 +61,8 @@ Le varianti sconosciute producono un avviso e non ottengono il budget ottimizzat
   A frame rate inferiori non si aumenta la risoluzione ammessa; oltre 60 Hz
   compare un avviso, senza inventare limiti di IC, scan o firmware.
 - Se il driver non è specificato, si usa il riferimento common quando esiste.
-  Altrimenti si esplicita l'ipotesi PWM. Impostare **Driver IC** dalla specifica
+  Altrimenti si usa il riferimento PWM, senza avvisi sul driver non specificato.
+  Impostare **Driver IC** dalla specifica
   reale del cabinet; non dedurlo soltanto dalla receiving card.
 - Si assume una receiving per cabinet. Il limite di catena COEX è 512; cabinet
   con più receiving richiedono una modellazione distinta prima del progetto.
